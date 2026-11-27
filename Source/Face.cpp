@@ -222,80 +222,90 @@ void Face::paintPad (juce::Graphics& g, int i, const FaceState& s)
     g.drawText (juce::String (i + 1), r, juce::Justification::centred);
 }
 
+// potenciometar kao na originalu: crni rebrasti valjak, narančasta kapica i narančasta crta niz bok
 void Face::paintKnob (juce::Graphics& g, juce::Point<float> c, float v)
 {
     using MC = juce::MathConstants<float>;
-    // skala: crveno-narančaste točkice
-    for (int i = 0; i <= 10; ++i)
-    {
-        const float a = juce::degreesToRadians (-135.0f + 27.0f * i);
-        const float rr = 36.0f, d = (i == 0 || i == 5 || i == 10) ? 4.2f : 3.2f;
-        g.setColour (C (0xffff4a22));
-        g.fillEllipse (c.x + std::sin (a) * rr - d / 2, c.y - std::cos (a) * rr - d / 2, d, d);
-    }
-    const float rad = 25.0f, h = 5.0f; // polumjer i "visina" valjka
+    const float rad = 21.0f;      // polumjer valjka
+    const float hgt = 11.0f;      // vidljiva visina boka (gledamo malo sprijeda)
+    const float cap = rad * 0.66f;
 
-    // meka sjena na ploči (svjetlo gore lijevo)
-    for (int i = 6; i >= 1; --i)
+    // skala: kratke narančaste crtice
+    for (int i = 0; i <= 22; ++i)
     {
-        g.setColour (C (0xff000000).withAlpha (0.07f));
-        const float e = (float) i * 1.6f;
-        g.fillEllipse (c.x - rad - e + 4, c.y - rad - e + h + 5, (rad + e) * 2, (rad + e) * 2);
+        const float a = juce::degreesToRadians (-135.0f + 270.0f * i / 22.0f);
+        const float r0 = 34.0f, r1 = 38.0f;
+        g.setColour (C (0xffff4a1e));
+        g.drawLine (c.x + std::sin (a) * r0, c.y - std::cos (a) * r0, c.x + std::sin (a) * r1, c.y - std::cos (a) * r1, 1.8f);
     }
-    // bočna strana valjka s nazubljenim rebrima
+
+    // crna podloga (širi prsten oko dna)
+    const float base = rad * 1.32f;
+    g.setColour (C (0x70000000)); g.fillEllipse (c.x - base + 2, c.y - base + hgt * 0.6f + 3, base * 2, base * 2);
+    g.setGradientFill (juce::ColourGradient (C (0xff2c2c30), c.x - base, c.y - base, C (0xff060607), c.x + base * 0.6f, c.y + base, true));
+    g.fillEllipse (c.x - base, c.y - base + hgt * 0.55f, base * 2, base * 2);
+    g.setColour (C (0x30ffffff)); g.drawEllipse (c.x - base, c.y - base + hgt * 0.55f, base * 2, base * 2, 0.8f);
+
+    // sjena valjka na podlozi
+    g.setColour (C (0x90000000)); g.fillEllipse (c.x - rad + 2, c.y - rad + hgt + 2, rad * 2, rad * 2);
+
+    // bok valjka: rebra (vidi se donja polovica)
     {
         juce::Path side;
-        side.addEllipse (c.x - rad, c.y - rad + h, rad * 2, rad * 2);
-        g.setColour (C (0xff0c0c0d)); g.fillPath (side);
-        g.setColour (C (0xff050505)); g.fillRect (c.x - rad, c.y, rad * 2, h);
-        for (int i = 0; i < 64; ++i)
+        side.addEllipse (c.x - rad, c.y - rad + hgt, rad * 2, rad * 2);
+        side.addRectangle (c.x - rad, c.y, rad * 2, hgt);
+        g.setColour (C (0xff0b0b0c)); g.fillPath (side);
+        const int ribs = 24;
+        for (int i = 0; i < ribs; ++i)
         {
-            const float a = MC::twoPi * i / 64.0f;
-            const float sx = std::sin (a), cy = std::cos (a);
-            if (cy > 0.15f) continue; // vidi se samo donja polovica
-            const float x = c.x + sx * rad, y = c.y - cy * rad;
-            const float light = juce::jlimit (0.0f, 1.0f, 0.35f - sx * 0.35f);
-            g.setColour (((i & 1) ? C (0xff2a2a2d) : C (0xff121213)).interpolatedWith (C (0xff58585c), light * 0.45f));
-            g.drawLine (x, y, x, y + h, 1.6f);
+            const float a0 = MC::pi * 0.5f + MC::pi * i / ribs, a1 = a0 + MC::pi / ribs;  // od desne do lijeve strane, preko prednje
+            const float x0 = c.x + std::cos (a0) * rad, x1 = c.x + std::cos (a1) * rad;
+            const float y0 = c.y + std::sin (a0) * rad, y1 = c.y + std::sin (a1) * rad;
+            juce::Path rib;
+            rib.startNewSubPath (x0, y0); rib.lineTo (x1, y1); rib.lineTo (x1, y1 + hgt); rib.lineTo (x0, y0 + hgt); rib.closeSubPath();
+            // svjetlo s lijeva: lijeva rebra svjetlija, svako drugo rebro je utor
+            const float light = juce::jlimit (0.0f, 1.0f, 0.5f - std::cos ((a0 + a1) * 0.5f) * 0.5f);
+            const C base1 = (i & 1) ? C (0xff1d1d20) : C (0xff0d0d0e);
+            g.setColour (base1.interpolatedWith (C (0xff5a5a60), light * ((i & 1) ? 0.55f : 0.2f)));
+            g.fillPath (rib);
         }
+        g.setGradientFill (juce::ColourGradient (C (0x00000000), 0, c.y, C (0x80000000), 0, c.y + rad + hgt, false));
+        g.fillPath (side);
     }
-    // gornja ploha: nazubljeni rub
-    for (int i = 0; i < 64; ++i)
+
+    // gornja ploha valjka (crni rub oko kapice) s nazubljenim obodom
+    for (int i = 0; i < 24; ++i)
     {
         juce::Path seg;
-        const float a0 = MC::twoPi * i / 64.0f, a1 = a0 + MC::twoPi / 64.0f;
-        seg.addPieSegment (c.x - rad, c.y - rad, rad * 2, rad * 2, a0, a1, 0.80f);
-        const float light = 0.5f + 0.5f * std::cos (a0 + MC::pi * 0.25f); // svjetlije gore lijevo
-        g.setColour (((i & 1) ? C (0xff1a1a1c) : C (0xff2e2e32)).interpolatedWith (C (0xff6a6a70), light * 0.35f));
+        const float a0 = MC::twoPi * i / 24.0f, a1 = a0 + MC::twoPi / 24.0f;
+        seg.addPieSegment (c.x - rad, c.y - rad, rad * 2, rad * 2, a0, a1, 0.86f);
+        const float light = 0.5f + 0.5f * std::cos (a0 + MC::pi * 0.3f);
+        g.setColour (((i & 1) ? C (0xff2a2a2e) : C (0xff151517)).interpolatedWith (C (0xff707078), light * 0.35f));
         g.fillPath (seg);
     }
-    // gornja ploha: blago ispupčena, sa sjajem
-    const float ir = rad * 0.80f;
-    g.setGradientFill (juce::ColourGradient (C (0xff4a4a50), c.x - ir * 0.45f, c.y - ir * 0.5f, C (0xff111113), c.x + ir * 0.7f, c.y + ir * 0.8f, true));
-    g.fillEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2);
-    g.setColour (C (0x60000000)); g.drawEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2, 1.0f);
-    {
-        juce::Path arc; arc.addCentredArc (c.x, c.y, rad - 1.0f, rad - 1.0f, 0, -MC::pi * 0.85f, -MC::pi * 0.1f, true);
-        g.setColour (C (0x40ffffff)); g.strokePath (arc, juce::PathStrokeType (1.2f));
-    }
-    g.setGradientFill (juce::ColourGradient (C (0x38ffffff), c.x - ir * 0.35f, c.y - ir * 0.45f, C (0x00ffffff), c.x - ir * 0.35f + ir * 0.8f, c.y - ir * 0.45f + ir * 0.8f, true));
+    const float ir = rad * 0.86f;
+    g.setGradientFill (juce::ColourGradient (C (0xff38383d), c.x - ir * 0.5f, c.y - ir * 0.6f, C (0xff0c0c0e), c.x + ir * 0.6f, c.y + ir * 0.7f, true));
     g.fillEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2);
 
-    // narančasti izbočeni pokazivač (kao na originalu)
+    // narančasta crta pokazivača: preko vrha od kapice do ruba, pa niz bok ako je okrenuta prema nama
     const float ang = juce::degreesToRadians (-135.0f + 270.0f * v);
-    const auto rot = juce::AffineTransform::rotation (ang).translated (c.x, c.y);
-    juce::Path ptr; ptr.addRoundedRectangle (-4.5f, -rad - 2.0f, 9.0f, rad * 0.78f, 4.5f);
-    juce::Path shadow (ptr); shadow.applyTransform (rot.translated (1.8f, 2.6f));
-    g.setColour (C (0x90000000)); g.fillPath (shadow);
-    juce::Path side (ptr); side.applyTransform (rot.translated (0.0f, 1.6f));
-    g.setColour (C (0xffb33a0a)); g.fillPath (side);
-    ptr.applyTransform (rot);
-    const auto tip = juce::Point<float> (0, -rad).transformedBy (rot), base = juce::Point<float> (0, -rad * 0.3f).transformedBy (rot);
-    g.setGradientFill (juce::ColourGradient (C (0xffffa060), tip.x, tip.y, C (0xffff4d10), base.x, base.y, false));
-    g.fillPath (ptr);
-    juce::Path shine; shine.addRoundedRectangle (-2.6f, -rad - 0.8f, 2.2f, rad * 0.62f, 1.1f);
-    shine.applyTransform (rot);
-    g.setColour (C (0x70ffffff)); g.fillPath (shine);
+    const float sx = std::sin (ang), cy = -std::cos (ang);
+    const C orange (0xffff5a1a);
+    g.setColour (orange);
+    g.drawLine (c.x + sx * cap * 0.9f, c.y + cy * cap * 0.9f, c.x + sx * rad, c.y + cy * rad, 3.0f);
+    if (cy > 0.0f) // crta na boku valjka (vidljivom dijelu)
+    {
+        const float bx = c.x + sx * rad, by = c.y + cy * rad;
+        g.setColour (orange.darker (0.15f));
+        g.drawLine (bx, by, bx, by + hgt * juce::jmin (1.0f, cy * 1.6f), 3.0f);
+    }
+
+    // narančasta kapica: sjena, rub i sjajni vrh
+    g.setColour (C (0x90000000)); g.fillEllipse (c.x - cap + 1, c.y - cap + 2, cap * 2, cap * 2);
+    g.setColour (C (0xffc03c08)); g.fillEllipse (c.x - cap, c.y - cap + 1.2f, cap * 2, cap * 2);
+    g.setGradientFill (juce::ColourGradient (C (0xffff9a5a), c.x - cap * 0.4f, c.y - cap * 0.5f, C (0xffef4a10), c.x + cap * 0.6f, c.y + cap * 0.8f, true));
+    g.fillEllipse (c.x - cap, c.y - cap, cap * 2, cap * 2);
+    g.setColour (C (0x50ffffff)); g.fillEllipse (c.x - cap * 0.55f, c.y - cap * 0.6f, cap * 0.7f, cap * 0.45f);
 }
 
 void Face::paintSeg (juce::Graphics& g, R r, const juce::String& str, bool on)
@@ -445,13 +455,15 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     }
     paintKnob (g, rects[KnobControl].getCentre(), s.control);
     {
+        auto kc = rects[KnobControl].getCentre();
+        text (g, juce::CharPointer_UTF8 ("\xe2\x80\x93"), R (kc.x - 36, kc.y + 26, 14, 12), 11.0f, red);
+        text (g, "+", R (kc.x + 22, kc.y + 26, 14, 12), 11.0f, red);
         const bool pk = s.power && s.peak;
-        if (pk) { g.setColour (C (0x88ff3a1a)); g.fillEllipse (338, 167, 13, 13); }
-        g.setColour (pk ? C (0xffff3a1a) : C (0xff3a0d07)); g.fillEllipse (341, 170, 7, 7);
-        text (g, "PEAK", R (350, 168, 26, 10), 8.0f, red, juce::Justification::centredLeft);
-        juce::Path tri; tri.addTriangle (380, 177, 384, 170, 388, 177);
-        g.setColour (red); g.fillPath (tri);
-        text (g, "REC\nLEVEL", R (398, 162, 36, 20), 8.0f, red);
+        if (pk) { g.setColour (C (0x88ff3a1a)); g.fillEllipse (366, 175, 13, 13); }
+        text (g, "PEAK", R (334, 175, 30, 10), 8.0f, red, juce::Justification::centredLeft);
+        juce::Path tri; tri.addTriangle (368, 185, 372.5f, 177, 377, 185);
+        g.setColour (pk ? C (0xffff3a1a) : C (0xff5a1a10)); g.fillPath (tri);
+        text (g, "REC\nLEVEL", R (380, 165, 36, 22), 9.0f, red);
     }
 
     // ---- zaslon ----
