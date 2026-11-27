@@ -1,0 +1,29 @@
+{
+  "name": "rk717-sampler",
+  "productName": "RK-717 Sampler",
+  "version": "1.0.0",
+  "description": "RK-717 — softverski sampler u stilu klasičnih kompaktnih semplera (8 padova, 4 banke, 6 efekata)",
+  "main": "electron/main.js",
+  "license": "GPL-2.0",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.voyagersquare.rk717",
+    "productName": "RK-717 Sampler",
+    "files": ["index.html", "css/**", "js/**", "electron/**", "build/icon.png"],
+    "directories": { "output": "dist" },
+    "win": { "target": ["nsis", "portable"] },
+    "mac": { "target": ["dmg"], "category": "public.app-category.music",
+             "extendInfo": { "NSMicrophoneUsageDescription": "RK-717 koristi mikrofon/LINE IN za sempliranje." } },
+    "linux": { "target": ["AppImage"], "category": "Audio" }
+  }
+}
