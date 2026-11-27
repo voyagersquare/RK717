@@ -226,9 +226,15 @@ DATOTEKE
   Desni klik na pad: učitaj WAV / AIFF / FLAC / OGG / MP3, izvezi WAV, obriši.
   Datoteke se mogu povući mišem na pad. Sve se sprema u Dokumenti\RK-717.
 
+COPY PAD / PASTE PAD
+  Desni klik na pad → Copy PAD, pa desni klik na drugi pad → Paste PAD (može i u drugu banku).
+  Kopira se sempl i sve postavke pada: TRIGGER/GATE, LOOP, REVERSE, START/END točke i BPM.
+  Tipkovnica: Ctrl+C kopira trenutni pad, Ctrl+V ga lijepi na trenutni pad
+  (trenutni pad = zadnji pritisnuti; bez zvuka se bira s REMAIN + pad).
+
 TIPKOVNICA
   1–8 padovi · R REC · M MARK · H HOLD · S SOURCE · T TAP · P snimanje s računala
-  F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
+  Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
   Potenciometri: povlačenje mišem gore/dolje ili kotačić (Shift = fino).
 )";
 

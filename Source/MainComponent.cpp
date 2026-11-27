@@ -717,6 +717,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     else if (k == juce::KeyPress::upKey) setCurBpm (curBpm() + (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::downKey) setCurBpm (curBpm() - (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::tabKey) bankButton (k.getModifiers().isShiftDown());
+    else if (k == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0)) copyPad (slotOf (cur));
+    else if (k == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0)) pastePad (slotOf (cur));
     else
     {
         switch (juce::CharacterFunctions::toUpperCase (k.getTextCharacter()))
@@ -805,6 +807,9 @@ void MainComponent::showPadMenu (int pad)
     m.addItem (1, juce::String (juce::CharPointer_UTF8 ("Učitaj audio datoteku…")));
     m.addItem (2, juce::String (juce::CharPointer_UTF8 ("Izvezi WAV…")), samples[(size_t) s] != nullptr);
     m.addItem (3, juce::String (juce::CharPointer_UTF8 ("Obriši")), samples[(size_t) s] != nullptr);
+    m.addSeparator();
+    m.addItem (4, "Copy PAD   (Ctrl+C)", samples[(size_t) s] != nullptr);
+    m.addItem (5, "Paste PAD   (Ctrl+V)" + (clipSample != nullptr ? "   [" + clipFrom + ": " + clipSample->name + "]" : juce::String()), clipSample != nullptr);
     m.showMenuAsync (juce::PopupMenu::Options(), [this, pad, s] (int r)
     {
         if (r == 1)
@@ -815,7 +820,45 @@ void MainComponent::showPadMenu (int pad)
         }
         else if (r == 2) exportPad (s);
         else if (r == 3) { engine.stop (s); removeSample (s); }
+        else if (r == 4) copyPad (s);
+        else if (r == 5) pastePad (s);
     });
+}
+
+void MainComponent::copyPad (int slot)
+{
+    if (samples[(size_t) slot] == nullptr) { flash ("---"); return; }
+    clipSample = samples[(size_t) slot];
+    clipCfg = cfg[(size_t) slot];
+    clipFrom = slotName (slot);
+    flash ("CPy", 800);
+}
+
+void MainComponent::pastePad (int slot)
+{
+    if (clipSample == nullptr) { flash ("---"); return; }
+    if (samples[(size_t) slot] == clipSample) { flash ("PSt", 800); return; } // već je isti sempl
+    auto doPaste = [this, slot]
+    {
+        // provjera memorije (interna za A/B, kartica za C/D)
+        const bool card = isCardBank (slot / padsPerBank);
+        if (card && ! cardInserted) { flash ("no", 1000); return; }
+        double free = juce::jmax (0.0, capacitySec (card) - usedSec (card));
+        if (samples[(size_t) slot] != nullptr) free += samples[(size_t) slot]->cost();
+        if (clipSample->cost() > free + 1e-6) { flash ("FUL", 1200); return; }
+        engine.stop (slot);
+        storeSample (slot, clipSample);   // semplovi se ne mijenjaju, pa se mogu dijeliti
+        cfg[(size_t) slot] = clipCfg;
+        cur = slot % padsPerBank;
+        saveSoon();
+        flash ("PSt", 800);
+    };
+    if (samples[(size_t) slot] != nullptr)
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+            "Pad " + slotName (slot) + juce::String (juce::CharPointer_UTF8 (" već ima sempl. Zamijeniti ga s ")) + clipFrom + "?",
+            "Zamijeni", "Odustani", nullptr,
+            juce::ModalCallbackFunction::create ([doPaste] (int r) { if (r == 1) doPaste(); }));
+    else doPaste();
 }
 
 void MainComponent::openCardDialog()

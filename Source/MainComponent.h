@@ -93,6 +93,8 @@ private:
     void loadFileToPad (int pad, const juce::File& f);
     void exportPad (int slot);
     void showPadMenu (int pad);
+    void copyPad (int slot);
+    void pastePad (int slot);
     void loadAll();
     void saveSoon() { saveCountdown = 10; }
     juce::File settingsFile() const;
@@ -151,6 +153,11 @@ private:
     std::array<bool, 8> keyPadDown {};
 
     std::unique_ptr<juce::FileChooser> chooser;
+
+    // COPY PAD / PASTE PAD: sempl i sve postavke pada (modovi, start/end točke, BPM)
+    SampleData::Ptr clipSample;
+    PadCfg clipCfg;
+    juce::String clipFrom;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
 } // namespace rk
