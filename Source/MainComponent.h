@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Engine.h"
 #include "Face.h"
+#include "Tv.h"
 
 namespace rk
 {
@@ -119,6 +120,21 @@ private:
     Face face;
     FaceState fs, lastFs;
     juce::Image faceImage, tableImage, warpedImage;
+
+    // ---- televizor i sekvencer ----
+    Tv tv;
+    bool tvPower = true;
+    int tvChannel = 0;           // 0 = WAVE, 1 = SEQ
+    int seqPage = 0, seqLen = 16;
+    bool seqRec = false, seqFollow = true;
+    double seqBpm = 120;
+    juce::String tvOsd; float tvOsdLevel = -1; double tvOsdUntil = 0;
+    void layoutTv();
+    TvState tvState();
+    bool handleTv (const juce::MouseEvent& e);
+    void tvOsdShow (const juce::String& t, float level = -1);
+    void syncSeqSlots();
+    void seqTogglePlay();
     void warpFace();
     float faceImageScale = 0;
     bool faceDirty = true;

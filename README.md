@@ -10,6 +10,18 @@ Samostalni sampler za Windows (C++ / JUCE) po uzoru na klasične kompaktne sempl
 
 GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo izdanje u Releases povećaj `VERSION` u `CMakeLists.txt`.
 
+## Televizor i step sekvencer
+
+Desno na stolu stoji stari CRT televizor **RK-TV**:
+- **CH ▼ ▲ / MENU** prebacuje kanal: **CH 01 WAVE** (valni oblik trenutnog pada s MARK točkama i pozicijom reprodukcije) ili **CH 02 SEQ** (step sekvencer).
+- **VOL – +** mijenja glavnu glasnoću (traka na ekranu), **POWER / STAND BY** pali i gasi ekran.
+
+Step sekvencer (kanal 2):
+- **16, 32, 64 ili 128 koraka** (šesnaestinke), redovi su 8 padova trenutne banke, a uzorak se pamti za sve 4 banke.
+- Klik na ćeliju pali / gasi korak, a klik na ime reda svira pad.
+- **PLAY / STOP** (ili razmaknica), **REC** (udarci po padovima dok sekvenca svira upisuju se u najbliži korak), **CLR**, **LEN**, **BPM < >**, stranice po 16 koraka.
+- Vrijeme se računa u audio jezgri, točno na uzorak. GATE i LOOP padovi sviraju jedan korak.
+
 ## Gornji red
 
 | Tipka | Funkcija |
@@ -48,7 +60,7 @@ Ostalo:
 - Desni klik na pad nudi učitavanje audio datoteke (WAV, AIFF, FLAC, OGG, MP3), izvoz u WAV, brisanje te **Copy PAD / Paste PAD**. Datoteke se mogu i povući mišem na pad.
 - U prozoru za odabir datoteke označeni zvuk se odmah **preslušava** (prvih 45 sekundi); svira dok ne označiš drugu datoteku ili zatvoriš prozor.
 - **Copy PAD / Paste PAD** kopira sempl i sve postavke pada (TRIGGER/GATE, LOOP, REVERSE, START/END točke, BPM) na drugi pad, i u drugu banku. Na tipkovnici `Ctrl+C` / `Ctrl+V` rade s trenutnim padom.
-- Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `P` snimanje s računala, `F1`–`F6` efekti, `Esc` CANCEL, `Del` DEL, `Tab` A/B, `Shift+Tab` C/D, `Q` (drži) REMAIN, `↑`/`↓` BPM, `Ctrl+C` / `Ctrl+V` Copy / Paste PAD.
+- Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `P` snimanje s računala, `F1`–`F6` efekti, `Esc` CANCEL, `Del` DEL, `Tab` A/B, `Shift+Tab` C/D, `Q` (drži) REMAIN, `↑`/`↓` BPM, `Ctrl+C` / `Ctrl+V` Copy / Paste PAD, razmaknica PLAY/STOP sekvencera.
 - Potenciometri se okreću povlačenjem mišem gore/dolje ili kotačićem (Shift = fino); dvoklik vraća CONTROL na sredinu.
 - Semplovi i postavke spremaju se automatski u `Dokumenti\RK-717`.
 
@@ -72,7 +84,8 @@ Za ASIO preuzmi [Steinberg ASIO SDK](https://www.steinberg.net/asiosdk) i dodaj 
 Source/Main.cpp            program i prozor
 Source/MainComponent.*     logika uređaja, perspektiva, miš, tipkovnica, MIDI, spremanje
 Source/Face.*              crtanje ploče uređaja i raspored kontrola
-Source/Engine.*            audio jezgra: padovi, efekti, ulaz, snimanje, kvalitete
+Source/Tv.*                televizor: valni oblik i step sekvencer
+Source/Engine.*            audio jezgra: padovi, sekvencer, efekti, ulaz, snimanje, kvalitete
 Source/LoopbackCapture.*   snimanje zvuka s računala (WASAPI loopback)
 Source/Dialogs.*           AUDIO/ASIO, MIDI, upute, memorijska kartica
 Source/Storage.*           čitanje/pisanje audio datoteka

@@ -173,6 +173,40 @@ int main()
     CHECK (! e.isPlaying (5));
     run.blocks (4);
 
+    // ---- step sekvencer: koraci točno na uzorak ----
+    {
+        Engine q;
+        q.prepare (sr, 512);
+        auto hit = makeSample (sine (sr, 0.02, 1000), sr, Quality::HiFi, false, "h");
+        std::array<SeqSlot, numSlots> slots;
+        slots[0].smp = hit;
+        q.setSeqSlots (slots);
+        q.seqSetLength (16);
+        q.seqSetBpm (120.0);              // šesnaestinka = 48000 * 60 / 120 / 4 = 6000 uzoraka
+        q.seqSetStep (0, 0, true);
+        q.seqSetStep (0, 2, true);
+        CHECK (q.seqGetStep (0, 2) && ! q.seqGetStep (0, 1));
+        q.seqPlay (true);
+        std::vector<float> zi (64, 0.0f), l (64), r (64);
+        int firstOn = -1, secondOn = -1; bool wasPlaying = false;
+        for (int i = 0; i < 20000 / 64; ++i)
+        {
+            q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 64);
+            const bool p = q.isPlaying (0);
+            if (p && ! wasPlaying) { if (firstOn < 0) firstOn = i * 64; else if (secondOn < 0) secondOn = i * 64; }
+            wasPlaying = p;
+        }
+        CHECK (firstOn == 0);
+        CHECK (secondOn >= 12000 - 64 && secondOn <= 12000);  // korak 3 = 2 × 6000 uzoraka
+        // spremanje uzorka u heks i natrag
+        const auto hex = q.seqSlotToHex (0);
+        Engine q2; q2.seqSlotFromHex (0, hex);
+        CHECK (q2.seqGetStep (0, 0) && q2.seqGetStep (0, 2) && ! q2.seqGetStep (0, 3));
+        q2.seqSetStep (0, 127, true);
+        CHECK (q2.seqGetStep (0, 127) && q2.seqSlotToHex (0).length() == 32);
+        q.seqPlay (false);
+    }
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }

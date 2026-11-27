@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RK717 VERSION 2.3.0 LANGUAGES C CXX)
+project(RK717 VERSION 3.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,7 @@ target_sources(RK717 PRIVATE
     Source/Face.cpp
     Source/Storage.cpp
     Source/Dialogs.cpp
+    Source/Tv.cpp
     Source/LoopbackCapture.cpp)
 
 target_compile_definitions(RK717 PRIVATE

@@ -65,6 +65,7 @@ void MainComponent::powerOff()
 {
     if (mode == Mode::Recording) stopRecording (true);
     mode = Mode::Normal;
+    engine.seqPlay (false);
     engine.stopAll();
     power = false;
     hold = false; source = false; fx = Fx::None;
@@ -242,6 +243,12 @@ void MainComponent::timerCallback()
 
     if (saveCountdown > 0 && --saveCountdown == 0) saveAll();
     updateFace();
+
+    // sekvencer: što svira na kojem padu, praćenje stranice, osvježavanje ekrana televizora
+    syncSeqSlots();
+    const int st = engine.seqCurrentStep();
+    if (st >= 0 && seqFollow) seqPage = juce::jlimit (0, seqLen / 16 - 1, st / 16);
+    if (tvPower) repaint (tv.getScreenArea());
 }
 
 // =========================================================================================
@@ -287,6 +294,7 @@ void MainComponent::padDown (int pad)
     saveSoon();
     if (remainHeld) return; // CURRENT PAD: odabir pada bez zvuka
     if (samples[(size_t) s] == nullptr) return;
+    if (seqRec && engine.seqIsPlaying()) engine.seqRecordHit (s);   // snimanje sekvence
     const auto& c = cfg[(size_t) s];
     if (engine.isPlaying (s))
     {
@@ -633,6 +641,7 @@ void MainComponent::release (Ctl c)
 
 void MainComponent::mouseDown (const juce::MouseEvent& e)
 {
+    if (handleTv (e)) { dragCtl = CtlNone; return; }
     const auto p = toFace (e.position);
     const Ctl c = face.hitTest (p);
     dragCtl = c;
@@ -717,6 +726,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     else if (k == juce::KeyPress::upKey) setCurBpm (curBpm() + (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::downKey) setCurBpm (curBpm() - (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::tabKey) bankButton (k.getModifiers().isShiftDown());
+    else if (k == juce::KeyPress::spaceKey) seqTogglePlay();
     else if (k == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0)) copyPad (slotOf (cur));
     else if (k == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0)) pastePad (slotOf (cur));
     else
@@ -1093,6 +1103,8 @@ void MainComponent::saveAll()
     xml.setAttribute ("cardInserted", cardInserted); xml.setAttribute ("cardMB", cardMB);
     xml.setAttribute ("bpm", bpmGlobal); xml.setAttribute ("monitor", monitor);
     xml.setAttribute ("browseDir", lastBrowseDir.getFullPathName());
+    xml.setAttribute ("tvPower", tvPower); xml.setAttribute ("tvChannel", tvChannel);
+    xml.setAttribute ("seqLen", seqLen); xml.setAttribute ("seqBpm", seqBpm);
     xml.setAttribute ("midiBase", midiBase); xml.setAttribute ("midiChannel", midiChannel);
     juce::StringArray midiOn;
     for (const auto& d : juce::MidiInput::getAvailableDevices())
@@ -1106,6 +1118,7 @@ void MainComponent::saveAll()
         e->setAttribute ("gate", c.gate); e->setAttribute ("loop", c.loop); e->setAttribute ("reverse", c.reverse);
         e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
         e->setAttribute ("bpm", c.bpm);
+        e->setAttribute ("seq", engine.seqSlotToHex (s));
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
     if (auto st = deviceManager.createStateXml()) xml.addChildElement (st.release());
@@ -1124,6 +1137,9 @@ void MainComponent::loadAll()
         volume = (float) xml->getDoubleAttribute ("volume", 0.7); control = (float) xml->getDoubleAttribute ("control", 0.5);
         cardInserted = xml->getBoolAttribute ("cardInserted"); cardMB = xml->getIntAttribute ("cardMB", 64);
         bpmGlobal = xml->getDoubleAttribute ("bpm", 120); monitor = xml->getBoolAttribute ("monitor");
+        tvPower = xml->getBoolAttribute ("tvPower", true); tvChannel = juce::jlimit (0, 1, xml->getIntAttribute ("tvChannel"));
+        seqLen = juce::jlimit (16, 128, xml->getIntAttribute ("seqLen", 16)); seqBpm = xml->getDoubleAttribute ("seqBpm", 120);
+        engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
         if (xml->getStringAttribute ("browseDir").isNotEmpty()) lastBrowseDir = juce::File (xml->getStringAttribute ("browseDir"));
         midiBase = xml->getIntAttribute ("midiBase", 60); midiChannel = xml->getIntAttribute ("midiChannel", 0);
         midiOn = juce::StringArray::fromTokens (xml->getStringAttribute ("midiInputs"), "|", "");
@@ -1136,6 +1152,7 @@ void MainComponent::loadAll()
             c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
             c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
             c.bpm = e->getDoubleAttribute ("bpm");
+            engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
             const auto wav = samplesDir().getChildFile (name + ".wav");
             if (wav.existsAsFile() && e->hasAttribute ("quality"))
             {
@@ -1167,8 +1184,9 @@ MainComponent::Projection MainComponent::proj() const
     Projection p;
     const float projTop = (Face::H - Face::H * cosT()) * camDist / (camDist + Face::H * sinT());
     const float totalH = Face::H - projTop + edgeH;
-    p.K = juce::jmin ((float) getWidth() / (Face::W * 1.1f), (float) getHeight() / (totalH * 1.08f));
-    p.offX = ((float) getWidth() - Face::W * p.K) * 0.5f;
+    // sampler u prvom planu lijevo, televizor desno (vidi layoutTv)
+    p.K = juce::jmin ((float) getWidth() * 0.56f / (Face::W * 1.06f), (float) getHeight() / (totalH * 1.08f));
+    p.offX = juce::jmax (10.0f, (float) getWidth() * 0.31f - Face::W * p.K * 0.5f);
     p.offY = ((float) getHeight() - totalH * p.K) * 0.5f - projTop * p.K;
     return p;
 }
@@ -1194,8 +1212,24 @@ juce::Point<float> MainComponent::toScreen (juce::Point<float> fp) const
 
 void MainComponent::resized()
 {
+    layoutTv();
     tableImage = {};
     faceDirty = true;
+}
+
+// televizor stoji desno od samplera i malo dalje na stolu (više na slici)
+void MainComponent::layoutTv()
+{
+    const auto p = proj();
+    const float samplerRight = p.offX + Face::W * p.K;
+    const float avail = (float) getWidth() - samplerRight;
+    const float tvW = juce::jmax (120.0f, juce::jmin (avail - 90.0f, 540.0f * p.K));
+    const float x = samplerRight + (avail - tvW) * 0.5f + 10.0f;
+    const float bottom = toScreen ({ Face::W, Face::H * 0.52f }).y;   // dno postolja
+    const float k = tvW / 1000.0f;
+    float top = bottom - 700.0f * k;
+    top = juce::jmax (top, 95.0f * k + 14.0f);                        // gornja ploha mora stati u prozor
+    tv.setFront ({ x, top, tvW, 660.0f * k });
 }
 
 void MainComponent::renderTable()
@@ -1224,6 +1258,9 @@ void MainComponent::renderTable()
     g.fillAll();
     g.setGradientFill (juce::ColourGradient (juce::Colour (0x00000000), 0, h * 0.5f, juce::Colour (0x90000000), 0, (float) h, false));
     g.fillAll();
+
+    // televizor (kućište; ekran se crta u paint)
+    tv.paintCabinet (g);
 
     const auto p = proj();
     // sjena uređaja na stolu
@@ -1338,6 +1375,126 @@ void MainComponent::paint (juce::Graphics& g)
     }
     if (! tableImage.isValid() || tableImage.getWidth() != getWidth() || tableImage.getHeight() != getHeight()) renderTable();
     g.drawImageAt (tableImage, 0, 0);
+    if (g.clipRegionIntersects (tv.getArea())) tv.paintScreen (g, tvState());
     g.drawImageAt (warpedImage, 0, 0);
+}
+
+// =========================================================================================
+// televizor
+TvState MainComponent::tvState()
+{
+    TvState t;
+    t.power = tvPower;
+    t.channel = tvChannel;
+    const int slot = slotOf (cur);
+    t.sample = samples[(size_t) slot];
+    t.padName = "PAD " + slotName (slot) + (t.sample != nullptr ? "  " + t.sample->name.substring (0, 22) : juce::String());
+    if (t.sample != nullptr)
+    {
+        const auto& c = cfg[(size_t) slot];
+        t.markStart = c.markStart; t.markEnd = c.markEnd; t.markOn = c.markOn;
+        if (engine.isPlaying (slot)) t.playPos = engine.position (slot);
+        t.info = juce::String (t.sample->length() / t.sample->sampleRate, 2) + " s   " + qualityName (t.sample->quality)
+               + (t.sample->isStereo() ? "   STEREO" : "   MONO") + "   BPM " + fmtBpm (curBpm())
+               + (c.loop ? "   LOOP" : "") + (c.gate ? "   GATE" : "") + (c.reverse ? "   REVERSE" : "");
+    }
+    t.len = seqLen; t.page = seqPage; t.curStep = engine.seqCurrentStep();
+    t.playing = engine.seqIsPlaying(); t.rec = seqRec; t.bpm = seqBpm;
+    t.bank = (char) ('A' + bank); t.curRow = cur;
+    for (int r = 0; r < 8; ++r)
+    {
+        const auto& sm = samples[(size_t) slotOf (r)];
+        t.rowHas[(size_t) r] = sm != nullptr;
+        t.rowNames[(size_t) r] = sm != nullptr ? sm->name : juce::String ("-");
+    }
+    const int b = bank;
+    t.getStep = [this, b] (int row, int step) { return engine.seqGetStep (b * padsPerBank + row, step); };
+    if (nowMs() < tvOsdUntil) { t.osd = tvOsd; t.osdLevel = tvOsdLevel; }
+    return t;
+}
+
+void MainComponent::tvOsdShow (const juce::String& t, float level)
+{
+    tvOsd = t; tvOsdLevel = level; tvOsdUntil = nowMs() + 1800;
+}
+
+void MainComponent::seqTogglePlay()
+{
+    if (! power) return;
+    syncSeqSlots();
+    engine.seqSetBpm (seqBpm);
+    engine.seqSetLength (seqLen);
+    engine.seqPlay (! engine.seqIsPlaying());
+    seqFollow = true;
+}
+
+void MainComponent::syncSeqSlots()
+{
+    std::array<SeqSlot, numSlots> a;
+    for (int s = 0; s < numSlots; ++s)
+    {
+        auto& x = a[(size_t) s];
+        x.smp = samples[(size_t) s];
+        const auto& c = cfg[(size_t) s];
+        if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { x.opts.start = c.markStart; x.opts.end = c.markEnd; }
+        x.opts.loop = c.loop; x.opts.reverse = c.reverse;
+        x.gated = c.gate || c.loop;
+    }
+    engine.setSeqSlots (a);
+}
+
+bool MainComponent::handleTv (const juce::MouseEvent& e)
+{
+    if (! tv.getArea().contains (e.getPosition())) return false;
+    int a = -1, b = -1;
+    const auto hit = tv.hitTest (e.position, tvChannel, a, b);
+    if (hit == TvHit::None) return tv.getFront().contains (e.position);
+    if (hit == TvHit::Power || hit == TvHit::Standby) { tvPower = ! tvPower; saveSoon(); repaint (tv.getArea()); return true; }
+    if (! tvPower) return true;
+    switch (hit)
+    {
+        case TvHit::ChUp: case TvHit::ChDown: case TvHit::Menu:
+            tvChannel = 1 - tvChannel;
+            tvOsdShow (tvChannel == 0 ? "CH 01  WAVE" : "CH 02  SEQ");
+            saveSoon(); break;
+        case TvHit::VolDown: case TvHit::VolUp:
+            volume = juce::jlimit (0.0f, 1.0f, volume + (hit == TvHit::VolUp ? 0.05f : -0.05f));
+            engine.setVolume (volume * volume * 1.4f);
+            tvOsdShow ("VOLUME", volume);
+            saveSoon(); break;
+        case TvHit::SeqPlay: seqTogglePlay(); break;
+        case TvHit::SeqRec: seqRec = ! seqRec; break;
+        case TvHit::SeqClear:
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+                juce::String (juce::CharPointer_UTF8 ("Obrisati sve korake u banci ")) + juce::String::charToString ((juce::juce_wchar) ('A' + bank)) + "?",
+                juce::String (juce::CharPointer_UTF8 ("Obriši")), "Odustani", nullptr,
+                juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) { for (int p = 0; p < 8; ++p) engine.seqClearSlot (slotOf (p)); saveSoon(); } }));
+            break;
+        case TvHit::SeqLen:
+            seqLen = seqLen >= 128 ? 16 : seqLen * 2;
+            engine.seqSetLength (seqLen);
+            seqPage = juce::jmin (seqPage, seqLen / 16 - 1);
+            saveSoon(); break;
+        case TvHit::SeqBpmDown: case TvHit::SeqBpmUp:
+            seqBpm = juce::jlimit (40.0, 250.0, seqBpm + (hit == TvHit::SeqBpmUp ? 1.0 : -1.0) * (e.mods.isShiftDown() ? 0.1 : 1.0));
+            engine.seqSetBpm (seqBpm);
+            saveSoon(); break;
+        case TvHit::SeqPagePrev: seqPage = juce::jmax (0, seqPage - 1); seqFollow = false; break;
+        case TvHit::SeqPageNext: seqPage = juce::jmin (seqLen / 16 - 1, seqPage + 1); seqFollow = false; break;
+        case TvHit::SeqPage: if (a >= 0 && a < seqLen / 16) { seqPage = a; seqFollow = false; } break;
+        case TvHit::SeqCell:
+        {
+            const int slot = slotOf (a), step = seqPage * 16 + b;
+            if (step < seqLen) engine.seqSetStep (slot, step, ! engine.seqGetStep (slot, step));
+            cur = a;
+            saveSoon(); break;
+        }
+        case TvHit::SeqRow:
+            if (power) { padDown (a); padUp (a); }
+            break;
+        default: break;
+    }
+    repaint (tv.getArea());
+    return true;
 }
 } // namespace rk

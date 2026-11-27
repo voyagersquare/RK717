@@ -233,9 +233,24 @@ COPY PAD / PASTE PAD
   Tipkovnica: Ctrl+C kopira trenutni pad, Ctrl+V ga lijepi na trenutni pad
   (trenutni pad = zadnji pritisnuti; bez zvuka se bira s REMAIN + pad).
 
+TELEVIZOR (desno na stolu)
+  POWER / STAND BY — pali i gasi ekran (lampica: zelena = radi, crvena = ugašen).
+  CH ▼ ▲ ili MENU — kanal 1 WAVE (valni oblik trenutnog pada, MARK točke, pozicija reprodukcije)
+                    ili kanal 2 SEQ (step sekvencer).
+  VOL – + — glavna glasnoća (traka na ekranu).
+
+STEP SEKVENCER (kanal 2)
+  Redovi su 8 padova trenutne banke (A/B, C/D), stupci su koraci (šesnaestinke).
+  Klik na ćeliju pali / gasi korak. Klik na ime reda svira taj pad.
+  PLAY / STOP (ili razmaknica) · REC: udarci po padovima dok sekvenca svira upisuju se
+  u najbliži korak · CLR briše korake trenutne banke · LEN 16 / 32 / 64 / 128 koraka ·
+  BPM < > (Shift = 0.1) · PAGE < > i tipke ispod mreže biraju stranicu od 16 koraka.
+  GATE i LOOP padovi u sekvenci sviraju jedan korak; ostali do kraja sempla.
+  Sekvenca se sprema automatski.
+
 TIPKOVNICA
   1–8 padovi · R REC · M MARK · H HOLD · S SOURCE · T TAP · P snimanje s računala
-  Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
+  Razmaknica PLAY/STOP sekvencera · Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
   Potenciometri: povlačenje mišem gore/dolje ili kotačić (Shift = fino).
 )";
 

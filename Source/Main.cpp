@@ -28,7 +28,10 @@ private:
             setContentOwned (new rk::MainComponent(), true);
             setResizable (true, true);
             setResizeLimits (360, 480, 4000, 4000);
-            centreWithSize (getWidth(), getHeight());
+            // veliki stol: sampler u prvom planu, televizor desno
+            const auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                                ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : juce::Rectangle<int> (0, 0, 1600, 1000);
+            centreWithSize (juce::jmin (1600, area.getWidth() - 30), juce::jmin (980, area.getHeight() - 30));
             setVisible (true);
             getContentComponent()->grabKeyboardFocus();
 

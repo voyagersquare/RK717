@@ -43,6 +43,16 @@ double guessBpm (int length, double sr);
 
 struct PlayOptions { int start = 0, end = -1; bool loop = false, reverse = false; };
 
+constexpr int maxSeqSteps = 128;
+
+/** Što sekvencer svira na pojedinom padu (sinkronizira se iz sučelja). */
+struct SeqSlot
+{
+    SampleData::Ptr smp;
+    PlayOptions opts;
+    bool gated = false; // GATE ili LOOP pad: svira samo jedan korak
+};
+
 class Engine : public juce::AudioIODeviceCallback
 {
 public:
@@ -68,6 +78,24 @@ public:
     bool setComputerInput (bool on);
     bool isComputerInput() const { return pcInput.load(); }
     juce::String getComputerInputError() const { return loopback.getLastError(); }
+
+    // ---- step sekvencer (vrijeme se broji u audio niti, točno na uzorak) ----
+    void setSeqSlots (const std::array<SeqSlot, numSlots>& slots);
+    void seqSetStep (int slot, int step, bool on);
+    bool seqGetStep (int slot, int step) const;
+    void seqClear();
+    void seqClearSlot (int slot);
+    void seqSetLength (int steps) { seqLen.store (juce::jlimit (1, maxSeqSteps, steps)); }
+    int seqLength() const { return seqLen.load(); }
+    void seqSetBpm (double b) { seqBpm.store (b); }
+    void seqPlay (bool on);
+    bool seqIsPlaying() const { return seqRunning.load(); }
+    /** korak koji upravo svira (-1 = stoji) */
+    int seqCurrentStep() const { return seqRunning.load() ? seqCur.load() : -1; }
+    /** Snimanje udarca: upisuje se u najbliži korak (udarac je već odsviran, pa se taj korak ne ponavlja odmah). */
+    void seqRecordHit (int slot);
+    juce::String seqSlotToHex (int slot) const;
+    void seqSlotFromHex (int slot, const juce::String& hex);
 
     void startRecording();
     /** Zaustavlja snimanje i vraća snimljeno (stereo) i frekvenciju uzorkovanja. */
@@ -102,7 +130,10 @@ private:
         double tl = 0, step = 1, aStart = 0, bStart = 0;
         int grainPhase = 0;
         float env = 0;
+        int stopAfter = -1; // sekvencer: GATE pad svira jedan korak
     };
+    void startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o);
+    void seqTick();
 
     void renderVoices (float* L, float* R, int n);
     bool readVoice (const Voice& v, double pos, float& l, float& r) const;
@@ -140,6 +171,17 @@ private:
     std::vector<float> recL, recR;
     std::atomic<bool> recFromPc { false };
     double recRate = 44100.0;
+
+    // sekvencer
+    std::array<SeqSlot, numSlots> seqSlots;
+    std::array<std::array<std::atomic<juce::uint64>, 2>, numSlots> seqBits;
+    std::array<std::atomic<int>, numSlots> seqSkip; // korak koji se preskače jednom (snimljeni udarac)
+    std::atomic<int> seqLen { 16 }, seqCur { 0 };
+    std::atomic<float> seqFrac { 0.0f };
+    std::atomic<double> seqBpm { 120.0 };
+    std::atomic<bool> seqRunning { false }, seqRestart { false };
+    double seqCountdown = 0;
+    int seqNext = 0;
 
     LoopbackCapture loopback;
 };
