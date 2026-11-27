@@ -22,6 +22,14 @@ MainComponent::MainComponent()
     loadAll();
     deviceManager.addMidiInputDeviceCallback ({}, this);
     powerOn();
+    if (revertOnStart.isNotEmpty())
+    {
+        // prošli put je odabrano "Don't Save": vrati spremljeni projekt (ili počni prazan)
+        const auto r = revertOnStart;
+        revertOnStart = {};
+        if (r == "new" || ! juce::File (r).existsAsFile()) newProject(); else openProject (juce::File (r));
+    }
+    juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->updateTitle(); });
     lastTick = nowMs();
     startTimerHz (30);
 }
@@ -98,18 +106,13 @@ double MainComponent::remainSec() const
 
 // =========================================================================================
 // BPM i zaslon
-double MainComponent::curBpm()
-{
-    const int s = slotOf (cur);
-    if (samples[(size_t) s] != nullptr && cfg[(size_t) s].bpm > 0) return cfg[(size_t) s].bpm;
-    return bpmGlobal;
-}
+// jedan tempo projekta: zaslon samplera (strelice, TAP) i sekvencer na televizoru dijele isti BPM
+double MainComponent::curBpm() { return seqBpm; }
 
 void MainComponent::setCurBpm (double b)
 {
-    b = juce::jlimit (bpmMin, bpmMax, std::round (b * 10) / 10);
-    const int s = slotOf (cur);
-    if (samples[(size_t) s] != nullptr) cfg[(size_t) s].bpm = b; else bpmGlobal = b;
+    seqBpm = juce::jlimit (bpmMin, bpmMax, std::round (b * 10) / 10);
+    engine.seqSetBpm (seqBpm);
     saveSoon();
 }
 
@@ -592,11 +595,11 @@ void MainComponent::setControl (float v)
 void MainComponent::press (Ctl c, const juce::MouseEvent* e)
 {
     if (c == PowerSwitch) { if (power) powerOff(); else powerOn(); return; }
-    if (c == SetAudio) { showAudioSettings (deviceManager, [this] { saveSoon(); }); return; }
+    if (c == SetAudio) { showAudioSettings (deviceManager, [this] { saveSettingsSoon(); }); return; }
     if (c == SetMidi)  { showMidiSettings (*this); return; }
     if (c == SetHelp)  { showHelp(); return; }
     if (c == MemCard)  { openCardDialog(); return; }
-    if (c == Mic)      { showAudioSettings (deviceManager, [this] { saveSoon(); }); return; }
+    if (c == Mic)      { showAudioSettings (deviceManager, [this] { saveSettingsSoon(); }); return; }
     if (! power) { powerOn(); return; }
 
     if (c >= Pad1 && c <= Pad8)
@@ -641,6 +644,7 @@ void MainComponent::release (Ctl c)
 
 void MainComponent::mouseDown (const juce::MouseEvent& e)
 {
+    if (fileMenuArea().contains (e.getPosition())) { dragCtl = CtlNone; showFileMenu(); return; }
     if (handleTv (e)) { dragCtl = CtlNone; return; }
     const auto p = toFace (e.position);
     const Ctl c = face.hitTest (p);
@@ -727,6 +731,11 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     else if (k == juce::KeyPress::downKey) setCurBpm (curBpm() - (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::tabKey) bankButton (k.getModifiers().isShiftDown());
     else if (k == juce::KeyPress::spaceKey) seqTogglePlay();
+    else if (k == juce::KeyPress ('n', juce::ModifierKeys::commandModifier, 0)) askSaveThen ([this] { newProject(); });
+    else if (k == juce::KeyPress ('o', juce::ModifierKeys::commandModifier, 0)) askSaveThen ([this] { browseOpenProject(); });
+    else if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) saveProject (true, nullptr);
+    else if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) saveProject (false, nullptr);
+    else if (k == juce::KeyPress ('q', juce::ModifierKeys::commandModifier, 0)) juce::JUCEApplication::getInstance()->systemRequestedQuit();
     else if (k == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0)) copyPad (slotOf (cur));
     else if (k == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0)) pastePad (slotOf (cur));
     else
@@ -1094,25 +1103,18 @@ void MainComponent::loadCardFromFile()
 // pohrana postavki
 juce::File MainComponent::settingsFile() const { return dataDir().getChildFile ("settings.xml"); }
 
-void MainComponent::saveAll()
+std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
 {
-    juce::XmlElement xml ("RK717");
-    xml.setAttribute ("bank", bank); xml.setAttribute ("lastInt", lastInt); xml.setAttribute ("lastCard", lastCard);
-    xml.setAttribute ("cur", cur); xml.setAttribute ("quality", (int) recQuality); xml.setAttribute ("stereo", recStereo);
-    xml.setAttribute ("volume", volume); xml.setAttribute ("control", control);
-    xml.setAttribute ("cardInserted", cardInserted); xml.setAttribute ("cardMB", cardMB);
-    xml.setAttribute ("bpm", bpmGlobal); xml.setAttribute ("monitor", monitor);
-    xml.setAttribute ("browseDir", lastBrowseDir.getFullPathName());
-    xml.setAttribute ("tvPower", tvPower); xml.setAttribute ("tvChannel", tvChannel);
-    xml.setAttribute ("seqLen", seqLen); xml.setAttribute ("seqBpm", seqBpm);
-    xml.setAttribute ("midiBase", midiBase); xml.setAttribute ("midiChannel", midiChannel);
-    juce::StringArray midiOn;
-    for (const auto& d : juce::MidiInput::getAvailableDevices())
-        if (deviceManager.isMidiInputDeviceEnabled (d.identifier)) midiOn.add (d.identifier);
-    xml.setAttribute ("midiInputs", midiOn.joinIntoString ("|"));
+    auto xml = std::make_unique<juce::XmlElement> ("RK717");
+    xml->setAttribute ("bank", bank); xml->setAttribute ("lastInt", lastInt); xml->setAttribute ("lastCard", lastCard);
+    xml->setAttribute ("cur", cur); xml->setAttribute ("quality", (int) recQuality); xml->setAttribute ("stereo", recStereo);
+    xml->setAttribute ("volume", volume); xml->setAttribute ("control", control);
+    xml->setAttribute ("cardInserted", cardInserted); xml->setAttribute ("cardMB", cardMB);
+    xml->setAttribute ("tvChannel", tvChannel);
+    xml->setAttribute ("seqLen", seqLen); xml->setAttribute ("seqBpm", seqBpm);
     for (int s = 0; s < numSlots; ++s)
     {
-        auto* e = xml.createNewChildElement ("PAD");
+        auto* e = xml->createNewChildElement ("PAD");
         const auto& c = cfg[(size_t) s];
         e->setAttribute ("slot", slotName (s));
         e->setAttribute ("gate", c.gate); e->setAttribute ("loop", c.loop); e->setAttribute ("reverse", c.reverse);
@@ -1121,8 +1123,64 @@ void MainComponent::saveAll()
         e->setAttribute ("seq", engine.seqSlotToHex (s));
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
-    if (auto st = deviceManager.createStateXml()) xml.addChildElement (st.release());
-    xml.writeTo (settingsFile());
+    return xml;
+}
+
+void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::function<juce::File (const juce::String&)>& wavFor)
+{
+    bank = juce::jlimit (0, 3, xml.getIntAttribute ("bank")); lastInt = xml.getIntAttribute ("lastInt", 0); lastCard = xml.getIntAttribute ("lastCard", 2);
+    cur = juce::jlimit (0, 7, xml.getIntAttribute ("cur")); recQuality = (Quality) juce::jlimit (0, 3, xml.getIntAttribute ("quality"));
+    recStereo = xml.getBoolAttribute ("stereo", true);
+    volume = (float) xml.getDoubleAttribute ("volume", 0.7); control = (float) xml.getDoubleAttribute ("control", 0.5);
+    cardInserted = xml.getBoolAttribute ("cardInserted"); cardMB = xml.getIntAttribute ("cardMB", 64);
+    tvChannel = juce::jlimit (0, 1, xml.getIntAttribute ("tvChannel"));
+    seqLen = juce::jlimit (16, 128, xml.getIntAttribute ("seqLen", 16));
+    seqBpm = xml.getDoubleAttribute ("seqBpm", xml.getDoubleAttribute ("bpm", 120));
+    seqPage = 0;
+    engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
+    for (auto* e : xml.getChildWithTagNameIterator ("PAD"))
+    {
+        const auto name = e->getStringAttribute ("slot");
+        const int s = (name[0] - 'A') * padsPerBank + name.substring (1).getIntValue() - 1;
+        if (s < 0 || s >= numSlots) continue;
+        auto& c = cfg[(size_t) s];
+        c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
+        c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
+        c.bpm = e->getDoubleAttribute ("bpm");
+        engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
+        if (! e->hasAttribute ("quality")) continue;
+        const auto wav = wavFor (name);
+        juce::AudioBuffer<float> buf; double sr; juce::String err;
+        if (wav.existsAsFile() && readAudio (wav, buf, sr, err))
+        {
+            SampleData::Ptr smp = new SampleData();
+            smp->buffer = std::move (buf); smp->sampleRate = sr;
+            smp->quality = (Quality) juce::jlimit (0, 3, e->getIntAttribute ("quality"));
+            smp->name = e->getStringAttribute ("name");
+            samples[(size_t) s] = smp;
+        }
+    }
+    if (isCardBank (bank) && ! cardInserted) bank = 0;
+}
+
+void MainComponent::saveAll()
+{
+    auto xml = projectXml();
+    // postavke programa (nisu dio projekta)
+    xml->setAttribute ("monitor", monitor);
+    xml->setAttribute ("browseDir", lastBrowseDir.getFullPathName());
+    xml->setAttribute ("tvPower", tvPower);
+    xml->setAttribute ("midiBase", midiBase); xml->setAttribute ("midiChannel", midiChannel);
+    juce::StringArray midiOn;
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+        if (deviceManager.isMidiInputDeviceEnabled (d.identifier)) midiOn.add (d.identifier);
+    xml->setAttribute ("midiInputs", midiOn.joinIntoString ("|"));
+    xml->setAttribute ("projectFile", projectFile.getFullPathName());
+    xml->setAttribute ("projectDirty", projectDirty);
+    xml->setAttribute ("recent", recent.toString());
+    if (revertOnStart.isNotEmpty()) xml->setAttribute ("revertOnStart", revertOnStart);
+    if (auto st = deviceManager.createStateXml()) xml->addChildElement (st.release());
+    xml->writeTo (settingsFile());
 }
 
 void MainComponent::loadAll()
@@ -1131,47 +1189,244 @@ void MainComponent::loadAll()
     juce::StringArray midiOn;
     if (xml != nullptr)
     {
-        bank = juce::jlimit (0, 3, xml->getIntAttribute ("bank")); lastInt = xml->getIntAttribute ("lastInt", 0); lastCard = xml->getIntAttribute ("lastCard", 2);
-        cur = juce::jlimit (0, 7, xml->getIntAttribute ("cur")); recQuality = (Quality) juce::jlimit (0, 3, xml->getIntAttribute ("quality"));
-        recStereo = xml->getBoolAttribute ("stereo", true);
-        volume = (float) xml->getDoubleAttribute ("volume", 0.7); control = (float) xml->getDoubleAttribute ("control", 0.5);
-        cardInserted = xml->getBoolAttribute ("cardInserted"); cardMB = xml->getIntAttribute ("cardMB", 64);
-        bpmGlobal = xml->getDoubleAttribute ("bpm", 120); monitor = xml->getBoolAttribute ("monitor");
-        tvPower = xml->getBoolAttribute ("tvPower", true); tvChannel = juce::jlimit (0, 1, xml->getIntAttribute ("tvChannel"));
-        seqLen = juce::jlimit (16, 128, xml->getIntAttribute ("seqLen", 16)); seqBpm = xml->getDoubleAttribute ("seqBpm", 120);
-        engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
+        applyProjectXml (*xml, [] (const juce::String& slot) { return samplesDir().getChildFile (slot + ".wav"); });
+        monitor = xml->getBoolAttribute ("monitor");
+        tvPower = xml->getBoolAttribute ("tvPower", true);
         if (xml->getStringAttribute ("browseDir").isNotEmpty()) lastBrowseDir = juce::File (xml->getStringAttribute ("browseDir"));
         midiBase = xml->getIntAttribute ("midiBase", 60); midiChannel = xml->getIntAttribute ("midiChannel", 0);
         midiOn = juce::StringArray::fromTokens (xml->getStringAttribute ("midiInputs"), "|", "");
-        for (auto* e : xml->getChildWithTagNameIterator ("PAD"))
-        {
-            const auto name = e->getStringAttribute ("slot");
-            const int s = (name[0] - 'A') * padsPerBank + name.substring (1).getIntValue() - 1;
-            if (s < 0 || s >= numSlots) continue;
-            auto& c = cfg[(size_t) s];
-            c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
-            c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
-            c.bpm = e->getDoubleAttribute ("bpm");
-            engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
-            const auto wav = samplesDir().getChildFile (name + ".wav");
-            if (wav.existsAsFile() && e->hasAttribute ("quality"))
-            {
-                juce::AudioBuffer<float> buf; double sr; juce::String err;
-                if (readAudio (wav, buf, sr, err))
-                {
-                    SampleData::Ptr smp = new SampleData();
-                    smp->buffer = std::move (buf); smp->sampleRate = sr;
-                    smp->quality = (Quality) juce::jlimit (0, 3, e->getIntAttribute ("quality"));
-                    smp->name = e->getStringAttribute ("name");
-                    samples[(size_t) s] = smp;
-                }
-            }
-        }
+        if (xml->getStringAttribute ("projectFile").isNotEmpty()) projectFile = juce::File (xml->getStringAttribute ("projectFile"));
+        projectDirty = xml->getBoolAttribute ("projectDirty");
+        recent.restoreFromString (xml->getStringAttribute ("recent"));
+        revertOnStart = xml->getStringAttribute ("revertOnStart");
     }
-    if (isCardBank (bank) && ! cardInserted) bank = 0;
     // MIDI ulazi: zapamćeni, a prvi put svi dostupni
     for (const auto& d : juce::MidiInput::getAvailableDevices())
         deviceManager.setMidiInputDeviceEnabled (d.identifier, xml == nullptr || midiOn.contains (d.identifier));
+}
+
+// =========================================================================================
+// projekt: FILE izbornik
+void MainComponent::setDirty (bool d)
+{
+    if (projectDirty == d) return;
+    projectDirty = d;
+    updateTitle();
+    repaint (fileMenuArea().expanded (400, 0).withX (0));
+}
+
+juce::String MainComponent::projectName() const
+{
+    return projectFile == juce::File() ? juce::String ("Untitled") : projectFile.getFileNameWithoutExtension();
+}
+
+void MainComponent::updateTitle()
+{
+    if (auto* w = dynamic_cast<juce::DocumentWindow*> (getTopLevelComponent()))
+        w->setName ("RK-717 Sampler  -  " + projectName() + (projectDirty ? " *" : ""));
+}
+
+juce::Rectangle<int> MainComponent::fileMenuArea() const { return { 14, 10, 84, 30 }; }
+
+void MainComponent::showFileMenu()
+{
+    juce::PopupMenu m, rec;
+    m.addItem (1, "New Project", true, false);
+    m.addItem (2, juce::String (juce::CharPointer_UTF8 ("Open Project\xe2\x80\xa6")));
+    recent.removeNonExistentFiles();
+    recent.createPopupMenuItems (rec, 100, true, false);
+    if (recent.getNumFiles() > 0) { rec.addSeparator(); rec.addItem (99, "Clear Recent"); }
+    m.addSubMenu ("Open Recent", rec, recent.getNumFiles() > 0);
+    m.addSeparator();
+    m.addItem (3, "Save Project");
+    m.addItem (4, juce::String (juce::CharPointer_UTF8 ("Save Project As\xe2\x80\xa6")));
+    m.addSeparator();
+    m.addItem (5, "Quit");
+    const auto area = localAreaToGlobal (fileMenuArea());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (area), [this] (int r)
+    {
+        if (r == 1) askSaveThen ([this] { newProject(); });
+        else if (r == 2) askSaveThen ([this] { browseOpenProject(); });
+        else if (r == 3) saveProject (false, nullptr);
+        else if (r == 4) saveProject (true, nullptr);
+        else if (r == 5) juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        else if (r == 99) { recent.clear(); saveSettingsSoon(); }
+        else if (r >= 100)
+        {
+            const auto f = recent.getFile (r - 100);
+            askSaveThen ([this, f] { openProject (f); });
+        }
+    });
+}
+
+void MainComponent::askSaveThen (std::function<void()> next, std::function<void()> onDiscard)
+{
+    if (! projectDirty) { next(); return; }
+    juce::AlertWindow::showYesNoCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+        juce::String (juce::CharPointer_UTF8 ("Želiš li spremiti promjene u projektu \"")) + projectName() + "\"?",
+        "Save", "Don't Save", "Cancel", nullptr,
+        juce::ModalCallbackFunction::create ([this, next, onDiscard] (int r)
+        {
+            if (r == 1) saveProject (false, next);               // spremi pa nastavi
+            else if (r == 2) { if (onDiscard) onDiscard(); next(); } // ne spremaj
+            // 0 = Cancel: ništa
+        }));
+}
+
+void MainComponent::requestQuit (std::function<void()> quitNow)
+{
+    askSaveThen ([this, quitNow] { saveAll(); quitNow(); },
+                 [this]
+                 {
+                     // promjene se odbacuju: kod sljedećeg pokretanja vraća se spremljeni projekt (ili prazan)
+                     revertOnStart = projectFile.existsAsFile() ? projectFile.getFullPathName() : juce::String ("new");
+                 });
+}
+
+void MainComponent::clearProject()
+{
+    engine.seqPlay (false);
+    engine.stopAll();
+    stopPreview();
+    for (int s = 0; s < numSlots; ++s) { removeSample (s); cfg[(size_t) s] = {}; }
+    engine.seqClear();
+    seqLen = 16; seqBpm = 120; seqPage = 0; seqRec = false;
+    engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
+    bank = 0; lastInt = 0; lastCard = 2; cur = 0;
+    fx = Fx::None; engine.setFx (fx);
+    hold = false;
+    mode = Mode::Normal;
+    // ostaci starih datoteka sempla
+    for (const auto& f : samplesDir().findChildFiles (juce::File::findFiles, false, "*.wav")) f.deleteFile();
+}
+
+void MainComponent::newProject()
+{
+    clearProject();
+    projectFile = juce::File();
+    projectDirty = true; setDirty (false);
+    updateTitle();
+    saveAll();
+    flash ("nEU", 900);
+}
+
+void MainComponent::browseOpenProject()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Open Project", projectFile.existsAsFile() ? projectFile.getParentDirectory() : projectsDir(), "*.rkproj");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) openProject (fc.getResult()); });
+}
+
+juce::File MainComponent::projectsDir() const
+{
+    auto d = dataDir().getChildFile ("Projects");
+    d.createDirectory();
+    return d;
+}
+
+bool MainComponent::openProject (const juce::File& f)
+{
+    juce::ZipFile zip (f);
+    const auto* idx = zip.getEntry ("project.xml");
+    std::unique_ptr<juce::XmlElement> xml;
+    if (idx != nullptr)
+        if (std::unique_ptr<juce::InputStream> in { zip.createStreamForEntry (*idx) })
+            xml = juce::XmlDocument::parse (in->readEntireStreamAsString());
+    if (xml == nullptr)
+    {
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "RK-717",
+            juce::String (juce::CharPointer_UTF8 ("Projekt se ne može otvoriti: ")) + f.getFullPathName());
+        recent.removeFile (f);
+        return false;
+    }
+    clearProject();
+    // semplovi iz projekta se raspakiraju u radnu mapu
+    zip.uncompressTo (samplesDir(), true);
+    samplesDir().getChildFile ("project.xml").deleteFile();
+    applyProjectXml (*xml, [] (const juce::String& slot) { return samplesDir().getChildFile (slot + ".wav"); });
+    engine.setVolume (volume * volume * 1.4f);
+    engine.setControl (control);
+    applyInGain();
+    projectFile = f;
+    recent.addFile (f);
+    projectDirty = true; setDirty (false);
+    updateTitle();
+    faceDirty = true;
+    saveAll();
+    repaint();
+    flash ("OPn", 900);
+    return true;
+}
+
+void MainComponent::saveProject (bool saveAs, std::function<void()> after)
+{
+    if (saveAs || ! projectFile.existsAsFile())
+    {
+        const auto start = projectFile != juce::File() ? projectFile : projectsDir().getChildFile ("Projekt.rkproj");
+        chooser = std::make_unique<juce::FileChooser> (saveAs ? "Save Project As" : "Save Project", start, "*.rkproj");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+            [this, after] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult();
+                if (f == juce::File()) return; // odustao: ne nastavlja (npr. ne zatvara program)
+                if (writeProject (f.withFileExtension ("rkproj")) && after) after();
+            });
+        return;
+    }
+    if (writeProject (projectFile) && after) after();
+}
+
+bool MainComponent::writeProject (const juce::File& f)
+{
+    juce::ZipFile::Builder zb;
+    for (int s = 0; s < numSlots; ++s)
+        if (samples[(size_t) s] != nullptr)
+        {
+            const auto wav = samplesDir().getChildFile (slotName (s) + ".wav");
+            if (! wav.existsAsFile()) writeWav (wav, samples[(size_t) s]->buffer, samples[(size_t) s]->sampleRate, 16);
+            zb.addFile (wav, 6, slotName (s) + ".wav");
+        }
+    juce::MemoryOutputStream mo;
+    projectXml()->writeTo (mo);
+    zb.addEntry (new juce::MemoryInputStream (mo.getMemoryBlock(), true), 9, "project.xml", juce::Time::getCurrentTime());
+    auto tmp = f.getSiblingFile (f.getFileName() + ".tmp");
+    tmp.deleteFile();
+    bool ok = false;
+    {
+        juce::FileOutputStream os (tmp);
+        double progress = 0;
+        ok = os.openedOk() && zb.writeToStream (os, &progress);
+    }
+    ok = ok && tmp.moveFileTo (f);
+    if (! ok)
+    {
+        tmp.deleteFile();
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "RK-717",
+            juce::String (juce::CharPointer_UTF8 ("Projekt se ne može spremiti: ")) + f.getFullPathName());
+        return false;
+    }
+    projectFile = f;
+    recent.addFile (f);
+    setDirty (false);
+    updateTitle();
+    saveAll();
+    flash ("SAv", 900);
+    return true;
+}
+
+void MainComponent::paintFileMenu (juce::Graphics& g)
+{
+    const auto r = fileMenuArea().toFloat();
+    g.setColour (juce::Colour (0x70000000)); g.fillRoundedRectangle (r.translated (2, 3), 5);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3b3f), 0, r.getY(), juce::Colour (0xff1e1f22), 0, r.getBottom(), false));
+    g.fillRoundedRectangle (r, 5);
+    g.setColour (juce::Colour (0x35ffffff)); g.drawRoundedRectangle (r.reduced (0.5f), 5, 1.0f);
+    g.setColour (juce::Colour (0xffe8462a));
+    g.setFont (faceFont (14.0f));
+    g.drawText (juce::String (juce::CharPointer_UTF8 ("FILE  \xe2\x96\xbe")), r, juce::Justification::centred);
+    g.setColour (juce::Colour (0xd0f0e6da));
+    g.setFont (faceFont (14.0f, false));
+    g.drawText (projectName() + (projectDirty ? "  *" : ""), juce::Rectangle<float> (r.getRight() + 12, r.getY(), 380, r.getHeight()), juce::Justification::centredLeft);
 }
 
 // =========================================================================================
@@ -1375,6 +1630,7 @@ void MainComponent::paint (juce::Graphics& g)
     }
     if (! tableImage.isValid() || tableImage.getWidth() != getWidth() || tableImage.getHeight() != getHeight()) renderTable();
     g.drawImageAt (tableImage, 0, 0);
+    if (g.clipRegionIntersects (fileMenuArea().expanded (400, 0).withX (0))) paintFileMenu (g);
     if (g.clipRegionIntersects (tv.getArea())) tv.paintScreen (g, tvState());
     g.drawImageAt (warpedImage, 0, 0);
 }
@@ -1449,7 +1705,7 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
     int a = -1, b = -1;
     const auto hit = tv.hitTest (e.position, tvChannel, a, b);
     if (hit == TvHit::None) return tv.getFront().contains (e.position);
-    if (hit == TvHit::Power || hit == TvHit::Standby) { tvPower = ! tvPower; saveSoon(); repaint (tv.getArea()); return true; }
+    if (hit == TvHit::Power || hit == TvHit::Standby) { tvPower = ! tvPower; saveSettingsSoon(); repaint (tv.getArea()); return true; }
     if (! tvPower) return true;
     switch (hit)
     {
@@ -1476,9 +1732,8 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
             seqPage = juce::jmin (seqPage, seqLen / 16 - 1);
             saveSoon(); break;
         case TvHit::SeqBpmDown: case TvHit::SeqBpmUp:
-            seqBpm = juce::jlimit (40.0, 250.0, seqBpm + (hit == TvHit::SeqBpmUp ? 1.0 : -1.0) * (e.mods.isShiftDown() ? 0.1 : 1.0));
-            engine.seqSetBpm (seqBpm);
-            saveSoon(); break;
+            setCurBpm (seqBpm + (hit == TvHit::SeqBpmUp ? 1.0 : -1.0) * (e.mods.isShiftDown() ? 0.1 : 1.0));
+            break;
         case TvHit::SeqPagePrev: seqPage = juce::jmax (0, seqPage - 1); seqFollow = false; break;
         case TvHit::SeqPageNext: seqPage = juce::jmin (seqLen / 16 - 1, seqPage + 1); seqFollow = false; break;
         case TvHit::SeqPage: if (a >= 0 && a < seqLen / 16) { seqPage = a; seqFollow = false; } break;

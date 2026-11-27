@@ -10,6 +10,13 @@ Samostalni sampler za Windows (C++ / JUCE) po uzoru na klasične kompaktne sempl
 
 GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo izdanje u Releases povećaj `VERSION` u `CMakeLists.txt`.
 
+## FILE izbornik i projekti
+
+Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project… (`Ctrl+O`), Open Recent, Save Project (`Ctrl+S`), Save Project As… (`Ctrl+Shift+S`) i Quit (`Ctrl+Q`).
+- Projekt (`.rkproj`) je jedna datoteka sa svim semplovima banaka A–D, postavkama padova, sekvencama i tempom. Spremaju se u `Dokumenti\RK-717\Projects`.
+- Kod zatvaranja programa s nespremljenim promjenama pojavi se pitanje **Save / Don't Save / Cancel**. Uz Don't Save se kod sljedećeg pokretanja vraća zadnje spremljeno stanje.
+- Naziv projekta (i `*` za nespremljene promjene) piše pokraj FILE i u naslovu prozora.
+
 ## Televizor i step sekvencer
 
 Desno na stolu stoji stari CRT televizor **RK-TV**:
@@ -17,6 +24,7 @@ Desno na stolu stoji stari CRT televizor **RK-TV**:
 - **VOL – +** mijenja glavnu glasnoću (traka na ekranu), **POWER / STAND BY** pali i gasi ekran.
 
 Step sekvencer (kanal 2):
+- Tempo je zajednički: BPM na zaslonu samplera (TAP, ▲/▼) i BPM na televizoru su isti.
 - **16, 32, 64 ili 128 koraka** (šesnaestinke), redovi su 8 padova trenutne banke, a uzorak se pamti za sve 4 banke.
 - Klik na ćeliju pali / gasi korak, a klik na ime reda svira pad.
 - **PLAY / STOP** (ili razmaknica), **REC** (udarci po padovima dok sekvenca svira upisuju se u najbliži korak), **CLR**, **LEN**, **BPM < >**, stranice po 16 koraka.

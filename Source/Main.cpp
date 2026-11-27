@@ -17,7 +17,18 @@ public:
         window = std::make_unique<Window>();
     }
     void shutdown() override { window = nullptr; }
-    void systemRequestedQuit() override { quit(); }
+    void systemRequestedQuit() override
+    {
+        // prije izlaska pitaj za spremanje projekta (Save / Don't Save / Cancel)
+        if (window != nullptr)
+            if (auto* mc = dynamic_cast<rk::MainComponent*> (window->getContentComponent()))
+            {
+                if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0) return; // pitanje je već otvoreno
+                mc->requestQuit ([this] { quit(); });
+                return;
+            }
+        quit();
+    }
 
 private:
     struct Window : public juce::DocumentWindow
@@ -45,7 +56,7 @@ private:
                     juce::FileOutputStream os (f);
                     juce::PNGImageFormat().writeImageToStream (img, os);
                     os.flush();
-                    juce::JUCEApplication::getInstance()->systemRequestedQuit();
+                    juce::JUCEApplication::getInstance()->quit();
                 });
         }
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }

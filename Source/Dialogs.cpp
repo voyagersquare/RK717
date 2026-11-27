@@ -174,6 +174,13 @@ void showMidiSettings (MainComponent& mc)
 // UPUTE
 static const char* helpText = R"(RK-717 — UPUTE
 
+FILE (gore lijevo na stolu)
+  New Project (Ctrl+N) · Open Project… (Ctrl+O) · Open Recent · Save Project (Ctrl+S)
+  Save Project As… (Ctrl+Shift+S) · Quit (Ctrl+Q)
+  Projekt (.rkproj) sadrži sve semplove banaka A–D, postavke padova, sekvence i tempo.
+  Kod zatvaranja programa s nespremljenim promjenama pojavi se pitanje Save / Don't Save / Cancel.
+  Don't Save: kod sljedećeg pokretanja vraća se zadnje spremljeno stanje projekta.
+
 GORNJI RED
   AUDIO / ASIO POSTAVKE — izlazni i ulazni uređaj, vrsta drivera (ASIO, Windows Audio, DirectSound),
                           frekvencija uzorkovanja i veličina međuspremnika (latencija).
@@ -216,7 +223,8 @@ EFEKTI (CONTROL potenciometar mijenja parametar)
   SOURCE    efekt se primjenjuje i na ulaz (MIC / LINE IN)
 
 BPM
-  TAP — lupkaj u ritmu; ▲ / ▼ fino podešavanje (Shift = 0.1). BPM se procjenjuje nakon sempliranja.
+  Jedan tempo za cijeli projekt: BPM na zaslonu samplera (TAP, ▲ / ▼, Shift = 0.1) i BPM
+  sekvencera na televizoru su isti broj — promjena na jednom mijenja i drugo.
 
 BANKE I MEMORIJA
   A/B = interna memorija (~32 s HI-FI mono), C/D = memorijska kartica (klik na MEMORY CARD).

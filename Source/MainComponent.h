@@ -40,7 +40,10 @@ public:
     // za dijaloge
     juce::AudioDeviceManager& getDeviceManager() { return deviceManager; }
     int midiBase = 60, midiChannel = 0; // 0 = svi kanali
-    void onMidiSettingsChanged() { saveSoon(); }
+    void onMidiSettingsChanged() { saveSettingsSoon(); }
+    /** zatvaranje programa: pita za spremanje (Save / Don't Save / Cancel), pa poziva quitNow */
+    void requestQuit (std::function<void()> quitNow);
+    void updateTitle();
 
 private:
     enum class Mode { Normal, RecStandby, RecArmed, Recording, Del, DelSel, Mark };
@@ -100,7 +103,29 @@ private:
     void stopPreview();
     void pastePad (int slot);
     void loadAll();
-    void saveSoon() { saveCountdown = 10; }
+    void saveSoon() { saveCountdown = 10; setDirty (true); }       // promjena projekta
+    void saveSettingsSoon() { saveCountdown = 10; }                 // samo postavke programa
+
+    // ---- projekt ----
+    juce::File projectFile;
+    bool projectDirty = false;
+    juce::RecentlyOpenedFilesList recent;
+    juce::String revertOnStart;
+    std::unique_ptr<juce::XmlElement> projectXml() const;
+    void applyProjectXml (const juce::XmlElement& xml, const std::function<juce::File (const juce::String&)>& wavFor);
+    void setDirty (bool d);
+    juce::String projectName() const;
+    juce::Rectangle<int> fileMenuArea() const;
+    void showFileMenu();
+    void paintFileMenu (juce::Graphics& g);
+    void askSaveThen (std::function<void()> next, std::function<void()> onDiscard = nullptr);
+    void clearProject();
+    void newProject();
+    void browseOpenProject();
+    bool openProject (const juce::File& f);
+    void saveProject (bool saveAs, std::function<void()> after);
+    bool writeProject (const juce::File& f);
+    juce::File projectsDir() const;
     juce::File settingsFile() const;
     void ejectCard();
     void openCardDialog();
@@ -152,7 +177,6 @@ private:
     float volume = 0.7f, control = 0.5f;
     bool cardInserted = false;
     int cardMB = 64;
-    double bpmGlobal = 120;
     juce::String flashText;
     double flashUntil = 0, ctlShowUntil = 0, indOverrideUntil = 0, peakUntil = 0;
     juce::Array<double> taps;
