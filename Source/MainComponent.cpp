@@ -61,8 +61,7 @@ void MainComponent::powerOn()
     else deviceManager.restartLastAudioDevice();
     power = true;
     engine.setVolume (volume * volume * 1.4f);
-    engine.setControl (control);
-    engine.setFx (fx);
+    syncFx();
     engine.setMonitor (monitor);
     engine.setSource (source);
     applyInGain();
@@ -76,8 +75,8 @@ void MainComponent::powerOff()
     engine.seqPlay (false);
     engine.stopAll();
     power = false;
-    hold = false; source = false; fx = Fx::None;
-    engine.setFx (fx); engine.setSource (false);
+    hold = false; source = false;
+    engine.setSource (false);
     if (engine.isComputerInput()) engine.setComputerInput (false);
     juce::Timer::callAfterDelay (150, [this] { if (! power) deviceManager.closeAudioDevice(); });
 }
@@ -129,9 +128,9 @@ static double timeRatioFor (float c) { return std::pow (2.0, (c - 0.5) * 2.0); }
 
 juce::String MainComponent::ctlText()
 {
-    const float c = control;
+    const float c = knobValue();
     if (mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording) return juce::String (juce::roundToInt (c * 99));
-    switch (fx)
+    switch (curFx())
     {
         case Fx::Pitch: { const int s = juce::roundToInt ((c - 0.5f) * 24.0f); return s > 0 ? " " + juce::String (s) : juce::String (s); }
         case Fx::Time:  return fmtBpm (curBpm() * timeRatioFor (c));
@@ -148,7 +147,7 @@ juce::String MainComponent::displayText()
     if (remainHeld || mode == Mode::RecStandby || mode == Mode::RecArmed) return secs (remainSec());
     if (now < ctlShowUntil) return ctlText();
     if (mode == Mode::Del || mode == Mode::DelSel) return "dEL";
-    if (fx == Fx::Time) return fmtBpm (curBpm() * timeRatioFor (control));
+    if (curFx() == Fx::Time) return fmtBpm (curBpm() * timeRatioFor (knobValue()));
     return fmtBpm (curBpm());
 }
 
@@ -160,7 +159,7 @@ void MainComponent::updateFace()
     s.power = power;
     s.display = power ? displayText() : "   ";
     s.bank = (char) ('A' + bank);
-    s.volume = volume; s.control = control;
+    s.volume = volume; s.control = knobValue();
     s.cardIn = cardInserted;
     s.inputActive = engine.isComputerInput() || mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording || source || monitor;
     s.peak = now < peakUntil;
@@ -175,8 +174,10 @@ void MainComponent::updateFace()
     s.gate = c.gate; s.loop = c.loop; s.reverse = c.reverse;
 
     auto& L = s.lit;
-    L[FxPitch] = fx == Fx::Pitch; L[FxTime] = fx == Fx::Time; L[FxDelay] = fx == Fx::Delay;
-    L[FxFilter1] = fx == Fx::Filter1; L[FxFilter2] = fx == Fx::Filter2; L[FxRingMod] = fx == Fx::RingMod;
+    // tipke efekata pokazuju efekt TRENUTNOG pada
+    const Fx pf = curFx();
+    L[FxPitch] = pf == Fx::Pitch; L[FxTime] = pf == Fx::Time; L[FxDelay] = pf == Fx::Delay;
+    L[FxFilter1] = pf == Fx::Filter1; L[FxFilter2] = pf == Fx::Filter2; L[FxRingMod] = pf == Fx::RingMod;
     L[BtnHold] = hold; L[BtnSource] = source; L[SetPc] = engine.isComputerInput();
     L[BtnRec] = mode == Mode::Recording || ((mode == Mode::RecStandby || mode == Mode::RecArmed) && blinkOn);
     L[BtnDel] = mode == Mode::DelSel || (mode == Mode::Del && blinkOn);
@@ -216,7 +217,7 @@ void MainComponent::timerCallback()
     if (power)
     {
         double bpm = curBpm();
-        if (fx == Fx::Time) bpm *= timeRatioFor (control);
+        if (curFx() == Fx::Time) bpm *= timeRatioFor (knobValue());
         beatPhase = std::fmod (beatPhase + dt * bpm / 60.0, 1.0);
 
         if (engine.isRecording())
@@ -247,8 +248,9 @@ void MainComponent::timerCallback()
     if (saveCountdown > 0 && --saveCountdown == 0) saveAll();
     updateFace();
 
-    // sekvencer: što svira na kojem padu, praćenje stranice, osvježavanje ekrana televizora
+    // sekvencer: što svira na kojem padu, efekti padova, praćenje stranice, osvježavanje ekrana televizora
     syncSeqSlots();
+    syncFx();
     const int st = engine.seqCurrentStep();
     if (st >= 0 && seqFollow) seqPage = juce::jlimit (0, seqLen / 16 - 1, st / 16);
     if (tvPower) repaint (tv.getScreenArea());
@@ -265,7 +267,6 @@ bool MainComponent::startPad (int pad)
     PlayOptions o;
     if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { o.start = c.markStart; o.end = c.markEnd; }
     o.loop = c.loop; o.reverse = c.reverse;
-    engine.setTimeRatio ((float) timeRatioFor (control));
     engine.play (s, smp, o);
     latched[(size_t) s] = hold;
     held[(size_t) s] = true;
@@ -320,7 +321,7 @@ void MainComponent::padUp (int pad)
 void MainComponent::applyInGain()
 {
     // REC LEVEL: 0.25× … 4× (sredina = 1×)
-    engine.setInGain ((float) std::pow (4.0, control * 2.0 - 1.0));
+    engine.setInGain ((float) std::pow (4.0, recLevel * 2.0 - 1.0));
 }
 
 void MainComponent::recButton()
@@ -496,10 +497,11 @@ void MainComponent::bankButton (bool card)
 void MainComponent::fxButton (Fx f)
 {
     if (mode == Mode::Recording) return;
-    fx = fx == f ? Fx::None : f;
-    engine.setFx (fx);
-    engine.setControl (control);
-    engine.setTimeRatio ((float) timeRatioFor (control));
+    // efekt se uključuje samo na trenutnom padu
+    auto& c = cfg[(size_t) slotOf (cur)];
+    c.fx = c.fx == f ? Fx::None : f;
+    syncFx();
+    saveSoon();
 }
 
 void MainComponent::modeButton (int m)
@@ -582,12 +584,18 @@ void MainComponent::tap()
 
 void MainComponent::setControl (float v)
 {
-    control = juce::jlimit (0.0f, 1.0f, v);
-    engine.setControl (control);
-    engine.setTimeRatio ((float) timeRatioFor (control));
-    applyInGain();
+    v = juce::jlimit (0.0f, 1.0f, v);
+    if (recModeActive()) { recLevel = v; applyInGain(); }           // REC LEVEL
+    else { cfg[(size_t) slotOf (cur)].fxCtl = v; syncFx(); }        // CONTROL efekta trenutnog pada
     ctlShowUntil = nowMs() + 1000;
     saveSoon();
+}
+
+void MainComponent::syncFx()
+{
+    for (int s = 0; s < numSlots; ++s) engine.setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
+    const auto& c = cfg[(size_t) slotOf (cur)];
+    engine.setSourceFx (c.fx, c.fxCtl);
 }
 
 // =========================================================================================
@@ -651,7 +659,7 @@ void MainComponent::mouseDown (const juce::MouseEvent& e)
     dragCtl = c;
     if (c == KnobVolume || c == KnobControl)
     {
-        dragStartValue = c == KnobVolume ? volume : control;
+        dragStartValue = c == KnobVolume ? volume : knobValue();
         dragStartY = e.getPosition().y;
         return;
     }
@@ -683,7 +691,7 @@ void MainComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
     const Ctl c = face.hitTest (toFace (e.position));
     const float d = (w.deltaY > 0 ? 1.0f : -1.0f) * 0.02f;
     if (c == KnobVolume) { volume = juce::jlimit (0.0f, 1.0f, volume + d); engine.setVolume (volume * volume * 1.4f); saveSoon(); }
-    else if (c == KnobControl) setControl (control + d);
+    else if (c == KnobControl) setControl (knobValue() + d);
 }
 
 void MainComponent::mouseDoubleClick (const juce::MouseEvent& e)
@@ -1108,7 +1116,7 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
     auto xml = std::make_unique<juce::XmlElement> ("RK717");
     xml->setAttribute ("bank", bank); xml->setAttribute ("lastInt", lastInt); xml->setAttribute ("lastCard", lastCard);
     xml->setAttribute ("cur", cur); xml->setAttribute ("quality", (int) recQuality); xml->setAttribute ("stereo", recStereo);
-    xml->setAttribute ("volume", volume); xml->setAttribute ("control", control);
+    xml->setAttribute ("volume", volume); xml->setAttribute ("recLevel", recLevel);
     xml->setAttribute ("cardInserted", cardInserted); xml->setAttribute ("cardMB", cardMB);
     xml->setAttribute ("tvChannel", tvChannel);
     xml->setAttribute ("seqLen", seqLen); xml->setAttribute ("seqBpm", seqBpm);
@@ -1121,6 +1129,7 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
         e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
         e->setAttribute ("bpm", c.bpm);
         e->setAttribute ("seq", engine.seqSlotToHex (s));
+        e->setAttribute ("fx", (int) c.fx); e->setAttribute ("fxCtl", c.fxCtl);
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
     return xml;
@@ -1131,7 +1140,7 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
     bank = juce::jlimit (0, 3, xml.getIntAttribute ("bank")); lastInt = xml.getIntAttribute ("lastInt", 0); lastCard = xml.getIntAttribute ("lastCard", 2);
     cur = juce::jlimit (0, 7, xml.getIntAttribute ("cur")); recQuality = (Quality) juce::jlimit (0, 3, xml.getIntAttribute ("quality"));
     recStereo = xml.getBoolAttribute ("stereo", true);
-    volume = (float) xml.getDoubleAttribute ("volume", 0.7); control = (float) xml.getDoubleAttribute ("control", 0.5);
+    volume = (float) xml.getDoubleAttribute ("volume", 0.7); recLevel = (float) xml.getDoubleAttribute ("recLevel", 0.5);
     cardInserted = xml.getBoolAttribute ("cardInserted"); cardMB = xml.getIntAttribute ("cardMB", 64);
     tvChannel = juce::jlimit (0, 1, xml.getIntAttribute ("tvChannel"));
     seqLen = juce::jlimit (16, 128, xml.getIntAttribute ("seqLen", 16));
@@ -1148,6 +1157,8 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
         c.bpm = e->getDoubleAttribute ("bpm");
         engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
+        c.fx = (Fx) juce::jlimit (0, 6, e->getIntAttribute ("fx"));
+        c.fxCtl = (float) e->getDoubleAttribute ("fxCtl", 0.5);
         if (! e->hasAttribute ("quality")) continue;
         const auto wav = wavFor (name);
         juce::AudioBuffer<float> buf; double sr; juce::String err;
@@ -1293,7 +1304,6 @@ void MainComponent::clearProject()
     seqLen = 16; seqBpm = 120; seqPage = 0; seqRec = false;
     engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
     bank = 0; lastInt = 0; lastCard = 2; cur = 0;
-    fx = Fx::None; engine.setFx (fx);
     hold = false;
     mode = Mode::Normal;
     // ostaci starih datoteka sempla
@@ -1345,7 +1355,7 @@ bool MainComponent::openProject (const juce::File& f)
     samplesDir().getChildFile ("project.xml").deleteFile();
     applyProjectXml (*xml, [] (const juce::String& slot) { return samplesDir().getChildFile (slot + ".wav"); });
     engine.setVolume (volume * volume * 1.4f);
-    engine.setControl (control);
+    syncFx();
     applyInGain();
     projectFile = f;
     recent.addFile (f);
@@ -1652,7 +1662,8 @@ TvState MainComponent::tvState()
         if (engine.isPlaying (slot)) t.playPos = engine.position (slot);
         t.info = juce::String (t.sample->length() / t.sample->sampleRate, 2) + " s   " + qualityName (t.sample->quality)
                + (t.sample->isStereo() ? "   STEREO" : "   MONO") + "   BPM " + fmtBpm (curBpm())
-               + (c.loop ? "   LOOP" : "") + (c.gate ? "   GATE" : "") + (c.reverse ? "   REVERSE" : "");
+               + (c.loop ? "   LOOP" : "") + (c.gate ? "   GATE" : "") + (c.reverse ? "   REVERSE" : "")
+               + (c.fx != Fx::None ? "   FX " + juce::String (juce::StringArray { "", "PITCH", "TIME", "DELAY", "FILTER 1", "FILTER 2", "RING MOD" }[(int) c.fx]) : juce::String());
     }
     t.len = seqLen; t.page = seqPage; t.curStep = engine.seqCurrentStep();
     t.playing = engine.seqIsPlaying(); t.rec = seqRec; t.bpm = seqBpm;

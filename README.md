@@ -45,7 +45,8 @@ Step sekvencer (kanal 2):
 | Kontrola | Funkcija |
 |---|---|
 | **VOLUME** | glavna glasnoća |
-| **CONTROL** | parametar aktivnog efekta; u REC načinu služi kao **REC LEVEL** (s lampicom **PEAK**) |
+| **Efekti** | **svaki pad ima svoj efekt**: tipka efekta uključuje ga samo na trenutnom padu (zadnji pritisnuti), pa ne utječe na ostale padove ni na sekvencu |
+| **CONTROL** | parametar efekta trenutnog pada (pomakne se na vrijednost pada kad ga odabereš); u REC načinu služi kao **REC LEVEL** (s lampicom **PEAK**) |
 | **PITCH** | visina tona ±12 polutonova, tempo se ne mijenja |
 | **TIME** | time-stretch 0.5×–2×, visina tona se ne mijenja; zaslon pokazuje novi BPM |
 | **DELAY** | jeka, vrijeme kašnjenja 20 ms – 1.5 s |
@@ -60,7 +61,7 @@ Step sekvencer (kanal 2):
 | **REMAIN** | preostalo vrijeme; drži REMAIN + pad = odabir pada bez zvuka (CURRENT PAD) |
 | **A/B · C/D** | banke: A/B interna memorija (~32 s HI-FI mono), C/D memorijska kartica |
 | **HOLD** | zadržava padove u GATE načinu |
-| **SOURCE** | efekt se primjenjuje i na ulaz; tada REC snima cijeli izlaz (resampling) |
+| **SOURCE** | efekt trenutnog pada primjenjuje se i na ulaz; tada REC snima cijeli izlaz (resampling) |
 | **MEMORY CARD** | nova kartica (8–128 MB), spremanje i učitavanje kartice (`.rkcard`), vađenje |
 | **MIC** | otvara audio postavke |
 

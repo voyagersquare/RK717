@@ -94,14 +94,12 @@ int main()
     run.blocks (30);
     CHECK (! e.isPlaying (2));
 
-    // ---- svi efekti: zvuk prolazi, bez NaN ----
+    // ---- svi efekti (na padu 3): zvuk prolazi, bez NaN ----
     for (int f = 1; f <= 6; ++f)
     {
-        e.setFx ((Fx) f);
         for (float c : { 0.0f, 0.5f, 1.0f })
         {
-            e.setControl (c);
-            e.setTimeRatio ((float) std::pow (2.0, (c - 0.5) * 2.0));
+            e.setSlotFx (3, (Fx) f, c);
             e.play (3, smp, lo);
             bool bad = false;
             const double rms = run.blocks (100, &bad);
@@ -112,13 +110,12 @@ int main()
             e.stop (3); run.blocks (4);
         }
     }
-    e.setFx (Fx::None);
+    e.setSlotFx (3, Fx::None, 0.5f);
+    run.blocks (200); // rep jeke
 
-    // ---- TIME: tempo se mijenja (pozicija napreduje brže) ----
+    // ---- TIME na padu 4: tempo se mijenja (pozicija napreduje brže) ----
     {
-        e.setFx (Fx::Time);
-        e.setTimeRatio (2.0f);
-        run.blocks (40); // izglađivanje omjera
+        e.setSlotFx (4, Fx::Time, 1.0f);   // 2× brže
         e.play (4, smp, lo);
         run.blocks (10);
         const double p0 = e.position (4);
@@ -126,7 +123,50 @@ int main()
         const double adv = e.position (4) - p0;
         CHECK (adv > 256 * 10 * 1.7 || adv < 0); // ~2× brže (ili omotano u petlji)
         e.stop (4); run.blocks (4);
-        e.setFx (Fx::None);
+        e.setSlotFx (4, Fx::None, 0.5f);
+    }
+
+    // ---- efekt jednog pada NE utječe na drugi pad ----
+    {
+        auto renderPad = [&] (Engine& en, int slot)
+        {
+            std::vector<float> zi (256, 0.0f), l (256), r (256), out;
+            en.play (slot, smp, {});
+            for (int b = 0; b < 40; ++b)
+            {
+                en.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+                out.insert (out.end(), l.begin(), l.end());
+            }
+            en.stopAll();
+            for (int b = 0; b < 4; ++b) en.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+            return out;
+        };
+        Engine a; a.prepare (sr, 512); a.setVolume (0.5f);
+        Engine b; b.prepare (sr, 512); b.setVolume (0.5f);
+        b.setSlotFx (0, Fx::Pitch, 1.0f);      // pitch +12 samo na padu 0 (npr. kick)
+        const auto clean = renderPad (a, 1);   // pad 1 bez efekta
+        const auto other = renderPad (b, 1);   // pad 1 dok pad 0 ima PITCH
+        double diff = 0;
+        for (size_t i = 0; i < clean.size(); ++i) diff = std::max (diff, (double) std::abs (clean[i] - other[i]));
+        CHECK (diff < 1e-6);
+        // a pad 0 se stvarno mijenja
+        const auto p0 = renderPad (b, 0), p0clean = renderPad (a, 0);
+        double d0 = 0;
+        for (size_t i = 0; i < p0.size(); ++i) d0 = std::max (d0, (double) std::abs (p0[i] - p0clean[i]));
+        CHECK (d0 > 0.01);
+        // sekvencer: pad bez efekta zvuči isto bez obzira na efekt drugog pada
+        std::array<SeqSlot, numSlots> slots; slots[1].smp = smp;
+        a.setSeqSlots (slots); b.setSeqSlots (slots);
+        for (auto* en : { &a, &b }) { en->seqSetStep (1, 0, true); en->seqSetBpm (120); en->seqPlay (true); }
+        std::vector<float> zi (256, 0.0f), la (256), ra (256), lb (256), rb (256);
+        double sd = 0;
+        for (int k = 0; k < 60; ++k)
+        {
+            a.processBlock (zi.data(), zi.data(), la.data(), ra.data(), 256);
+            b.processBlock (zi.data(), zi.data(), lb.data(), rb.data(), 256);
+            for (int i = 0; i < 256; ++i) sd = std::max (sd, (double) std::abs (la[(size_t) i] - lb[(size_t) i]));
+        }
+        CHECK (sd < 1e-6);
     }
 
     // ---- snimanje s ulaza ----

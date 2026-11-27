@@ -89,6 +89,8 @@ double guessBpm (int length, double sr)
 Engine::Engine()
 {
     for (auto& p : playing) p.store (false);
+    for (auto& t : slotFxType) t.store (0);
+    for (auto& c : slotFxCtl) c.store (0.5f);
     for (auto& b : seqBits) { b[0].store (0); b[1].store (0); }
     for (auto& k : seqSkip) k.store (-1);
     for (auto& p : positions) p.store (0);
@@ -117,12 +119,9 @@ void Engine::prepare (double sr, int maxBlock)
     const juce::SpinLock::ScopedLockType sl (voiceLock);
     sampleRate.store (sr);
     maxBlock = juce::jmax (maxBlock, 4096);
-    tmpL.assign ((size_t) maxBlock, 0); tmpR.assign ((size_t) maxBlock, 0);
-    inL.assign ((size_t) maxBlock, 0);  inR.assign ((size_t) maxBlock, 0);
-    zero.assign ((size_t) maxBlock, 0);
-    dlL.assign ((size_t) (sr * 2.1) + 2, 0); dlR.assign (dlL.size(), 0); dlW = 0; dlTime = 0.3 * sr;
-    psL.assign (16384, 0); psR.assign (16384, 0); psW = 0; psD = 0;
-    psWin = (int) std::round (sr * 0.05);
+    for (auto* v : { &tmpL, &tmpR, &inL, &inR, &zero, &vL, &vR, &sL, &sR }) v->assign ((size_t) maxBlock, 0);
+    for (auto& f : slotFx) f.prepare (sr);
+    srcFx.prepare (sr);
 }
 
 void Engine::audioDeviceAboutToStart (juce::AudioIODevice* d)
@@ -148,6 +147,7 @@ void Engine::startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o
     v.env = 0; v.release = false; v.active = true;
     v.stopAfter = -1;
     v.step = s->sampleRate / sampleRate.load();
+    v.timeRatio = slotFxType[(size_t) slot].load() == (int) Fx::Time ? std::pow (2.0, (slotFxCtl[(size_t) slot].load() - 0.5) * 2.0) : 1.0;
     playing[(size_t) slot].store (true);
     positions[(size_t) slot].store (v.tl);
 }
@@ -256,7 +256,6 @@ void Engine::removeSample (const SampleData* s)
         if (voices[i].smp.get() == s) { voices[i].active = false; voices[i].smp = nullptr; playing[i].store (false); }
 }
 
-void Engine::setFx (Fx f) { fxType.store ((int) f); }
 
 bool Engine::setComputerInput (bool on)
 {
@@ -390,8 +389,15 @@ void Engine::processBlock (const float* a, const float* b, float* outL, float* o
     }
 
     const bool src = source.load();
-    if (src) for (int k = 0; k < n; ++k) { outL[k] += inL[(size_t) k]; outR[k] += inR[(size_t) k]; }
-    processFx (outL, outR, n);
+    if (src)
+    {
+        // SOURCE: ulaz kroz efekt trenutnog pada
+        std::copy (inL.begin(), inL.begin() + n, sL.begin());
+        std::copy (inR.begin(), inR.begin() + n, sR.begin());
+        const int t = srcFxType.load();
+        if (t != (int) Fx::None && t != (int) Fx::Time) srcFx.process (sL.data(), sR.data(), n, t, srcFxCtl.load(), sampleRate.load());
+        for (int k = 0; k < n; ++k) { outL[k] += sL[(size_t) k]; outR[k] += sR[(size_t) k]; }
+    }
     if (! src && monitor.load()) for (int k = 0; k < n; ++k) { outL[k] += inL[(size_t) k]; outR[k] += inR[(size_t) k]; }
 
     // snimanje: SOURCE = cijeli izlaz (resampling), inače čisti ulaz uređaja
@@ -427,87 +433,117 @@ bool Engine::readVoice (const Voice& v, double pos, float& l, float& r) const
     return true;
 }
 
+bool Engine::renderVoice (Voice& v, float* L, float* R, int n, bool stretch, double target)
+{
+    const int G = (int) (sampleRate.load() * 0.07), half = G / 2;
+    const double dir = v.reverse ? -1.0 : 1.0;
+    for (int k = 0; k < n; ++k)
+    {
+        if (v.stopAfter > 0 && --v.stopAfter == 0) v.release = true;
+        if (v.release) { v.env -= 1.0f / 96.0f; if (v.env <= 0) return false; }
+        else if (v.env < 1) v.env = juce::jmin (1.0f, v.env + 1.0f / 48.0f);
+
+        if (! v.loop && (v.tl < v.start || v.tl >= v.end)) return false;
+
+        float l = 0, r = 0;
+        if (! stretch)
+        {
+            readVoice (v, v.tl, l, r);
+            v.tl += dir * v.step;
+            v.grainPhase = 0; v.aStart = v.bStart = v.tl;
+        }
+        else
+        {
+            // granularni time-stretch: dvije glave pomaknute za pola zrna, sin² prozori
+            const int pA = v.grainPhase, pB = (v.grainPhase + half) % G;
+            if (pA == 0) v.aStart = v.tl;
+            if (pB == 0) v.bStart = v.tl;
+            const double wA = std::pow (std::sin (juce::MathConstants<double>::pi * pA / G), 2.0);
+            const double wB = std::pow (std::sin (juce::MathConstants<double>::pi * pB / G), 2.0);
+            float al, ar, bl, br;
+            if (readVoice (v, v.aStart + dir * pA * v.step, al, ar)) { l += (float) (al * wA); r += (float) (ar * wA); }
+            if (readVoice (v, v.bStart + dir * pB * v.step, bl, br)) { l += (float) (bl * wB); r += (float) (br * wB); }
+            v.grainPhase = (v.grainPhase + 1) % G;
+            v.tl += dir * v.timeRatio * v.step;
+        }
+        if (v.loop)
+        {
+            const double span = v.end - v.start;
+            if (v.tl >= v.end) v.tl -= span;
+            else if (v.tl < v.start) v.tl += span;
+        }
+        L[k] = l * v.env;
+        R[k] = r * v.env;
+    }
+    v.timeRatio += (target - v.timeRatio) * juce::jmin (1.0, n / 2048.0);
+    return true;
+}
+
 void Engine::renderVoices (float* outL, float* outR, int n)
 {
-    const bool stretch = fxType.load() == (int) Fx::Time;
-    const double target = stretch ? (double) timeTarget.load() : 1.0;
     const double sr = sampleRate.load();
-    const int G = (int) (sr * 0.07), half = G / 2;
-
     for (size_t s = 0; s < voices.size(); ++s)
     {
         auto& v = voices[s];
-        if (! v.active) continue;
-        const double dir = v.reverse ? -1.0 : 1.0;
-        bool dead = false;
-        for (int k = 0; k < n; ++k)
+        auto& fx = slotFx[s];
+        const int type = slotFxType[s].load();
+        const double c = slotFxCtl[s].load();
+        if (! v.active && fx.tail <= 0) continue;
+
+        std::fill (vL.begin(), vL.begin() + n, 0.0f);
+        std::fill (vR.begin(), vR.begin() + n, 0.0f);
+        if (v.active)
         {
-            if (v.stopAfter > 0 && --v.stopAfter == 0) v.release = true;
-            if (v.release) { v.env -= 1.0f / 96.0f; if (v.env <= 0) { dead = true; break; } }
-            else if (v.env < 1) v.env = juce::jmin (1.0f, v.env + 1.0f / 48.0f);
-
-            if (! v.loop && (v.tl < v.start || v.tl >= v.end)) { dead = true; break; }
-
-            float l = 0, r = 0;
-            if (! stretch)
+            const bool stretch = type == (int) Fx::Time;
+            const double target = stretch ? std::pow (2.0, (c - 0.5) * 2.0) : 1.0;
+            if (! renderVoice (v, vL.data(), vR.data(), n, stretch, target))
             {
-                readVoice (v, v.tl, l, r);
-                v.tl += dir * v.step;
-                v.grainPhase = 0; v.aStart = v.bStart = v.tl;
+                v.active = false; v.smp = nullptr; playing[s].store (false);
+                fx.tail = type == (int) Fx::Delay ? (int) (sr * 3.5) : 0; // rep jeke
             }
-            else
-            {
-                // granularni time-stretch: dvije glave pomaknute za pola zrna, sin² prozori
-                const int pA = v.grainPhase, pB = (v.grainPhase + half) % G;
-                if (pA == 0) v.aStart = v.tl;
-                if (pB == 0) v.bStart = v.tl;
-                const double wA = std::pow (std::sin (juce::MathConstants<double>::pi * pA / G), 2.0);
-                const double wB = std::pow (std::sin (juce::MathConstants<double>::pi * pB / G), 2.0);
-                float al, ar, bl, br;
-                if (readVoice (v, v.aStart + dir * pA * v.step, al, ar)) { l += (float) (al * wA); r += (float) (ar * wA); }
-                if (readVoice (v, v.bStart + dir * pB * v.step, bl, br)) { l += (float) (bl * wB); r += (float) (br * wB); }
-                v.grainPhase = (v.grainPhase + 1) % G;
-                v.tl += dir * timeRatio * v.step;
-            }
-            if (v.loop)
-            {
-                const double span = v.end - v.start;
-                if (v.tl >= v.end) v.tl -= span;
-                else if (v.tl < v.start) v.tl += span;
-            }
-            outL[k] += l * v.env;
-            outR[k] += r * v.env;
+            else positions[s].store (v.tl);
         }
-        if (dead) { v.active = false; v.smp = nullptr; playing[s].store (false); }
-        else positions[s].store (v.tl);
+        else fx.tail -= n;
+
+        // efekt samo ovog pada
+        if (type != (int) Fx::None && type != (int) Fx::Time)
+            fx.process (vL.data(), vR.data(), n, type, c, sr);
+        else fx.tail = 0;
+
+        for (int k = 0; k < n; ++k) { outL[k] += vL[(size_t) k]; outR[k] += vR[(size_t) k]; }
     }
-    timeRatio += (target - timeRatio) * juce::jmin (1.0, n / 2048.0);
 }
 
-void Engine::resetFx()
+// ---------------- jedinica efekata ----------------
+void FxUnit::prepare (double sr)
+{
+    dlL.assign ((size_t) (sr * 2.1) + 2, 0); dlR.assign (dlL.size(), 0); dlW = 0; dlTime = 0.3 * sr;
+    psL.assign (16384, 0); psR.assign (16384, 0); psW = 0; psD = 0;
+    psWin = (int) std::round (sr * 0.05);
+    reset();
+}
+
+void FxUnit::reset()
 {
     std::fill (dlL.begin(), dlL.end(), 0.0f); std::fill (dlR.begin(), dlR.end(), 0.0f);
     std::fill (psL.begin(), psL.end(), 0.0f); std::fill (psR.begin(), psR.end(), 0.0f);
     f1[0] = f1[1] = f2[0] = f2[1] = 0;
+    tail = 0;
 }
 
-void Engine::svfCoef (double fc, double k)
+void FxUnit::svfCoef (double fc, double k, double sr)
 {
-    const double sr = sampleRate.load();
     fc = juce::jmin (fc, sr * 0.45);
     const double g = std::tan (juce::MathConstants<double>::pi * fc / sr);
-    fk = k;
     fa1 = 1.0 / (1.0 + g * (g + k));
     fa2 = g * fa1;
     fa3 = g * fa2;
 }
 
-void Engine::processFx (float* L, float* R, int n)
+void FxUnit::process (float* L, float* R, int n, int t, double c0, double sr)
 {
-    const int t = fxType.load();
-    if (t != fxActive) { resetFx(); fxActive = t; }
-    const double c0 = ctl.load();
-    const double sr = sampleRate.load();
+    if (dlL.empty()) return;
+    if (t != active) { const int keepTail = tail; reset(); tail = keepTail; active = t; ctlS = c0; }
 
     auto svf = [this] (double* st, double x, double& low, double& band)
     {
@@ -528,7 +564,7 @@ void Engine::processFx (float* L, float* R, int n)
         {
             case Fx::Filter1:
             {
-                if ((k & 15) == 0) svfCoef (40.0 * std::pow (2.0, c * 9.0), 0.22);
+                if ((k & 15) == 0) svfCoef (40.0 * std::pow (2.0, c * 9.0), 0.22, sr);
                 double lo, bd;
                 svf (f1, x, lo, bd); L[k] = (float) lo;
                 svf (f2, y, lo, bd); R[k] = (float) lo;
@@ -536,7 +572,7 @@ void Engine::processFx (float* L, float* R, int n)
             }
             case Fx::Filter2:
             {
-                if ((k & 15) == 0) svfCoef (60.0 * std::pow (2.0, c * 8.0), 0.18);
+                if ((k & 15) == 0) svfCoef (60.0 * std::pow (2.0, c * 8.0), 0.18, sr);
                 double lo, bd;
                 svf (f1, x, lo, bd); L[k] = (float) (bd * 0.6);
                 svf (f2, y, lo, bd); R[k] = (float) (bd * 0.6);

@@ -53,6 +53,25 @@ struct SeqSlot
     bool gated = false; // GATE ili LOOP pad: svira samo jedan korak
 };
 
+/** Jedna jedinica efekata (PITCH, DELAY, FILTER 1/2, RING MOD) s vlastitim stanjem.
+    Svaki pad ima svoju, pa efekt jednog pada ne utječe na ostale. TIME se radi u samom glasu. */
+struct FxUnit
+{
+    void prepare (double sr);
+    void reset();
+    /** obrađuje L/R na mjestu; type = (int) Fx, ctl = CONTROL 0..1 */
+    void process (float* L, float* R, int n, int type, double ctl, double sr);
+    int tail = 0;   // koliko još uzoraka svira jeka nakon kraja sempla
+
+private:
+    void svfCoef (double fc, double k, double sr);
+    std::vector<float> dlL, dlR; int dlW = 0; double dlTime = 0;
+    std::vector<float> psL, psR; int psW = 0; double psD = 0; int psWin = 2400;
+    double f1[2] {}, f2[2] {}, fa1 = 0, fa2 = 0, fa3 = 0;
+    double rmPhase = 0, ctlS = 0.5;
+    int active = 0;
+};
+
 class Engine : public juce::AudioIODeviceCallback
 {
 public:
@@ -66,13 +85,14 @@ public:
     void setLoop (int slot, bool loop);
     void removeSample (const SampleData* s);
 
-    void setFx (Fx f);
-    void setControl (float v)   { ctl.store (v); }
+    /** efekt pada (svaki pad ima svoj efekt i svoju vrijednost CONTROL) */
+    void setSlotFx (int slot, Fx f, float control) { slotFxType[(size_t) slot].store ((int) f); slotFxCtl[(size_t) slot].store (control); }
+    /** efekt na ulazu kad je uključen SOURCE */
+    void setSourceFx (Fx f, float control) { srcFxType.store ((int) f); srcFxCtl.store (control); }
     void setVolume (float v)    { volume.store (v); }
     void setInGain (float v)    { inGain.store (v); }
     void setSource (bool on)    { source.store (on); }
     void setMonitor (bool on)   { monitor.store (on); }
-    void setTimeRatio (float r) { timeTarget.store (r); }
 
     /** Ulaz s računala (WASAPI loopback) umjesto MIC / LINE IN. */
     bool setComputerInput (bool on);
@@ -131,15 +151,15 @@ private:
         int grainPhase = 0;
         float env = 0;
         int stopAfter = -1; // sekvencer: GATE pad svira jedan korak
+        double timeRatio = 1.0; // TIME efekt pada (izglađen)
     };
     void startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o);
     void seqTick();
 
     void renderVoices (float* L, float* R, int n);
+    /** jedan glas u vL/vR; vraća false kad je sempl završio */
+    bool renderVoice (Voice& v, float* L, float* R, int n, bool stretch, double target);
     bool readVoice (const Voice& v, double pos, float& l, float& r) const;
-    void processFx (float* L, float* R, int n);
-    void resetFx();
-    void svfCoef (double fc, double k);
     void writeRec (const float* L, const float* R, int n, juce::AbstractFifo& fifo, std::vector<float>& ringL, std::vector<float>& ringR);
 
     juce::SpinLock voiceLock;
@@ -148,21 +168,21 @@ private:
     std::array<std::atomic<double>, numVoices> positions;
 
     std::atomic<double> sampleRate { 44100.0 };
-    std::atomic<int> fxType { 0 };
-    int fxActive = 0;
-    std::atomic<float> ctl { 0.5f }, volume { 0.5f }, inGain { 1.0f }, timeTarget { 1.0f };
+    std::atomic<float> volume { 0.5f }, inGain { 1.0f };
     std::atomic<bool> source { false }, monitor { false }, pcInput { false }, recording { false };
     std::atomic<float> peak { 0.0f };
-    double ctlS = 0.5, inGainS = 1.0, volS = 0.5, timeRatio = 1.0;
-
-    // efekti
-    std::vector<float> dlL, dlR; int dlW = 0; double dlTime = 0;
-    std::vector<float> psL, psR; int psW = 0; double psD = 0; int psWin = 2400;
-    double f1[2] {}, f2[2] {}, fa1 = 0, fa2 = 0, fa3 = 0, fk = 0.3;
-    double rmPhase = 0;
+    double inGainS = 1.0, volS = 0.5;
     float limGain = 1.0f;
 
-    std::vector<float> tmpL, tmpR, inL, inR, zero;
+    // efekti: po jedan za svaki pad + jedan za ulaz (SOURCE)
+    std::array<FxUnit, numVoices> slotFx;
+    std::array<std::atomic<int>, numVoices> slotFxType;
+    std::array<std::atomic<float>, numVoices> slotFxCtl;
+    FxUnit srcFx;
+    std::atomic<int> srcFxType { 0 };
+    std::atomic<float> srcFxCtl { 0.5f };
+
+    std::vector<float> tmpL, tmpR, inL, inR, zero, vL, vR, sL, sR;
 
     // snimanje: uređaj i računalo pišu u vlastite FIFO-e
     static constexpr int ringSize = 1 << 19;

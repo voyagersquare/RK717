@@ -12,6 +12,8 @@ struct PadCfg
     bool gate = false, loop = false, reverse = false, markOn = false;
     int markStart = -1, markEnd = -1;
     double bpm = 0;
+    Fx fx = Fx::None;      // efekt samo ovog pada
+    float fxCtl = 0.5f;    // CONTROL za efekt ovog pada
 };
 
 class MainComponent : public juce::Component,
@@ -73,6 +75,12 @@ private:
     void pcButton();
     void tap();
     void setControl (float v);
+    bool recModeActive() const { return mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording; }
+    Fx curFx() const { return cfg[(size_t) slotOf (cur)].fx; }
+    /** položaj potenciometra CONTROL: REC LEVEL pri sempliranju, inače CONTROL efekta trenutnog pada */
+    float knobValue() const { return recModeActive() ? recLevel : cfg[(size_t) slotOf (cur)].fxCtl; }
+    /** efekti svih padova i SOURCE efekt (trenutni pad) prema audio jezgri */
+    void syncFx();
     void applyInGain();
     void flash (const juce::String& t, int ms = 900);
     juce::String displayText();
@@ -172,9 +180,8 @@ private:
     Mode mode = Mode::Normal;
     int recTarget = -1, delTarget = -1, markTmp = -1;
     double recLimit = 0;
-    Fx fx = Fx::None;
     bool hold = false, source = false, monitor = false, remainHeld = false;
-    float volume = 0.7f, control = 0.5f;
+    float volume = 0.7f, recLevel = 0.5f;   // CONTROL u REC načinu = REC LEVEL
     bool cardInserted = false;
     int cardMB = 64;
     juce::String flashText;

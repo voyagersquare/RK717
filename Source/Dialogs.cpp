@@ -213,14 +213,19 @@ REMAIN / CURRENT PAD
   Drži REMAIN: zaslon pokazuje preostale sekunde. Drži REMAIN i pritisni pad =
   odabir trenutnog pada bez zvuka.
 
-EFEKTI (CONTROL potenciometar mijenja parametar)
+EFEKTI — svaki pad ima SVOJ efekt
+  Tipka efekta uključuje / isključuje efekt na TRENUTNOM padu (zadnji pritisnuti ili odabran
+  s REMAIN + pad). Ostali padovi i sekvenca na televizoru ostaju bez promjene.
+  CONTROL mijenja efekt trenutnog pada; kad odabereš drugi pad, CONTROL pokazuje njegovu
+  vrijednost. Svaki pad ima i svoju jeku (DELAY rep se čuje i nakon kraja sempla).
+  Copy PAD / Paste PAD kopira i efekt. U REC načinu CONTROL je REC LEVEL (posebna vrijednost).
   PITCH     visina tona ±12 polutonova bez promjene tempa
   TIME      time-stretch 0.5×–2× bez promjene visine; zaslon pokazuje novi BPM
   DELAY     jeka, vrijeme kašnjenja 20 ms – 1.5 s
   FILTER 1  rezonantni niskopropusni filtar
   FILTER 2  rezonantni pojasnopropusni filtar
   RING MOD  prstenasti modulator
-  SOURCE    efekt se primjenjuje i na ulaz (MIC / LINE IN)
+  SOURCE    efekt trenutnog pada primjenjuje se i na ulaz (MIC / LINE IN / računalo)
 
 BPM
   Jedan tempo za cijeli projekt: BPM na zaslonu samplera (TAP, ▲ / ▼, Shift = 0.1) i BPM
