@@ -6,6 +6,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -23,3 +26,16 @@ jobs:
           name: RK717-Windows
           path: dist/*.exe
           if-no-files-found: error
+      # kod oznake verzije (npr. v1.0.0) objavi Release s .exe datotekama
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: RK-717 Sampler ${{ github.ref_name }}
+          files: dist/*.exe
+          body: |
+            **RK-717 Sampler za Windows**
+
+            - `RK-717.Sampler.Setup.*.exe` — instaler
+            - `RK-717.Sampler.*.exe` — prijenosna verzija (bez instalacije)
+
+            Kod prvog pokretanja Windows može prikazati "Windows je zaštitio vaše računalo": **Više informacija → Svejedno pokreni**.
