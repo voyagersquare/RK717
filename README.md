@@ -1,6 +1,6 @@
 # RK717 — RK-717 Sampler
 
-Samostalni softverski sampler za Windows, macOS i Linux. Rađen je po uzoru na klasične kompaktne semplere s početka 2000-ih: 8 padova, 4 banke, 6 efekata u stvarnom vremenu, sempliranje s mikrofona ili LINE IN ulaza u četiri kvalitete i memorijska kartica.
+Samostalni softverski sampler za Windows. Rađen je po uzoru na klasične kompaktne semplere s početka 2000-ih: 8 padova, 4 banke, 6 efekata u stvarnom vremenu, sempliranje s mikrofona ili LINE IN ulaza u četiri kvalitete i memorijska kartica.
 
 ![RK-717](docs/screenshot.png)
 
@@ -17,13 +17,13 @@ npm install
 npm start
 ```
 
-Izrada instalacije (`.exe` za Windows, `.dmg` za macOS, `.AppImage` za Linux):
+Izrada Windows instalacije (`.exe` instaler i prijenosna `.exe` verzija):
 
 ```bash
 npm run dist
 ```
 
-Gotove instalacije se rade i automatski na GitHubu. Nakon svakog pusha na `main` otvori karticu **Actions → Build** i preuzmi ih iz **Artifacts**.
+Instalacija se radi i automatski na GitHubu. Nakon svakog pusha na `main` otvori karticu **Actions → Build**, otvori zadnje pokretanje i preuzmi **RK717-Windows** iz **Artifacts**.
 
 ### U pregledniku
 Datoteku `index.html` otvori u Chromeu ili Edgeu.
@@ -69,5 +69,5 @@ js/engine.js        AudioContext, ulaz, MIDI
 js/storage.js       pohrana, WAV, kartica, kvalitete sempliranja
 js/ui.js            7-segmentni zaslon i potenciometri
 js/app.js           logika uređaja
-electron/main.js    desktop program
+electron/main.js    Windows program (Electron)
 ```
