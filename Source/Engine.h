@@ -13,6 +13,8 @@ enum class Quality { HiFi = 0, Standard, LoFi1, LoFi2 };
 enum class Fx { None = 0, Pitch, Time, Delay, Filter1, Filter2, RingMod };
 
 constexpr int numBanks = 4, padsPerBank = 8, numSlots = numBanks * padsPerBank;
+/** dodatni glas za preslušavanje datoteka u prozoru za odabir (nije pad) */
+constexpr int previewSlot = numSlots, numVoices = numSlots + 1;
 
 int qualityFactor (Quality q);
 int qualityBits (Quality q);
@@ -110,9 +112,9 @@ private:
     void writeRec (const float* L, const float* R, int n, juce::AbstractFifo& fifo, std::vector<float>& ringL, std::vector<float>& ringR);
 
     juce::SpinLock voiceLock;
-    std::array<Voice, numSlots> voices;
-    std::array<std::atomic<bool>, numSlots> playing;
-    std::array<std::atomic<double>, numSlots> positions;
+    std::array<Voice, numVoices> voices;
+    std::array<std::atomic<bool>, numVoices> playing;
+    std::array<std::atomic<double>, numVoices> positions;
 
     std::atomic<double> sampleRate { 44100.0 };
     std::atomic<int> fxType { 0 };

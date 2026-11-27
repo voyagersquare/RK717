@@ -121,15 +121,25 @@ void Face::paintBody (juce::Graphics& g)
 {
     R b (0, 0, W, H);
     juce::Path body; body.addRoundedRectangle (b, 14.0f);
-    g.setGradientFill (juce::ColourGradient (C (0xff434448), 0, 0, C (0xff2e2f32), 0, H, false));
+    g.setGradientFill (juce::ColourGradient (C (0xff46474b), 0, 0, C (0xff2c2d30), 0, H, false));
     g.fillPath (body);
     {
         juce::Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (body);
         g.drawImage (speckle, b, juce::RectanglePlacement::stretchToFit);
+        // svjetlo odozgo lijevo (kao lampa iznad stola) i tamniji donji desni dio
+        g.setGradientFill (juce::ColourGradient (C (0x24ffffff), 60, 40, C (0x00ffffff), 380, 560, true));
+        g.fillRect (b);
+        g.setGradientFill (juce::ColourGradient (C (0x00000000), 0, H * 0.55f, C (0x38000000), 0, H, false));
+        g.fillRect (b);
     }
-    g.setColour (C (0x20ffffff)); g.drawLine (14, 1.2f, W - 14, 1.2f, 1.5f);
-    g.setColour (C (0x60000000)); g.drawRoundedRectangle (b.reduced (0.5f), 14.0f, 1.0f);
+    // zaobljeni rub kućišta: svijetli gornji/lijevi, tamni donji/desni
+    juce::Path rim; rim.addRoundedRectangle (b.reduced (1.5f), 13.0f);
+    g.setGradientFill (juce::ColourGradient (C (0x55ffffff), 0, 0, C (0x00ffffff), 0, 60, false));
+    g.strokePath (rim, juce::PathStrokeType (2.0f));
+    g.setGradientFill (juce::ColourGradient (C (0x00000000), 0, H - 80, C (0x90000000), 0, H, false));
+    g.strokePath (rim, juce::PathStrokeType (3.0f));
+    g.setColour (C (0x80000000)); g.drawRoundedRectangle (b.reduced (0.5f), 14.0f, 1.0f);
 }
 
 void Face::paintButton (juce::Graphics& g, Ctl c, const juce::String& t, int style, const FaceState& s, float fontH)
@@ -138,11 +148,16 @@ void Face::paintButton (juce::Graphics& g, Ctl c, const juce::String& t, int sty
     const bool on = s.power && s.lit[(size_t) c];
     const bool down = s.pressed[(size_t) c];
     const float corner = style == 3 ? 3.0f : 4.0f;
-    const float depth = style == 3 ? 2.0f : 2.5f;
-    if (down) r = r.translated (0, 1.0f);
+    const float depth = style == 3 ? 2.5f : 3.5f;
+    if (down) r = r.translated (0, depth - 1.0f);
 
-    // sjena i "debljina" gume
-    g.setColour (C (0x99000000)); g.fillRoundedRectangle (r.translated (0, depth + 1.5f).expanded (0.5f), corner + 1);
+    // meka sjena (svjetlo gore lijevo) i "debljina" gume
+    const float lift = down ? 1.0f : depth;
+    for (int i = 4; i >= 1; --i)
+    {
+        g.setColour (C (0xff000000).withAlpha (0.12f));
+        g.fillRoundedRectangle (r.translated (lift * 0.6f + 1.0f, lift + 1.5f).expanded ((float) i * 0.9f), corner + (float) i);
+    }
     C side, top1, top2, txt;
     switch (style)
     {
@@ -157,9 +172,12 @@ void Face::paintButton (juce::Graphics& g, Ctl c, const juce::String& t, int sty
         else { top1 = C (0xff6a281d); top2 = C (0xff3c1510); txt = C (0xffffc0a8); }
     }
     g.setColour (side); g.fillRoundedRectangle (r.translated (0, down ? 1.0f : depth), corner);
+    g.setColour (side.darker (0.4f)); g.fillRoundedRectangle (r.translated (0, down ? 1.0f : depth).withTrimmedTop (r.getHeight() * 0.6f), corner);
     g.setGradientFill (juce::ColourGradient (top1, 0, r.getY(), top2, 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, corner);
-    g.setColour (C (0x30ffffff)); g.drawLine (r.getX() + corner, r.getY() + 0.7f, r.getRight() - corner, r.getY() + 0.7f, 0.8f);
+    g.setColour (C (0x40ffffff)); g.drawLine (r.getX() + corner, r.getY() + 0.7f, r.getRight() - corner, r.getY() + 0.7f, 0.9f);
+    g.setGradientFill (juce::ColourGradient (C (0x22ffffff), r.getX(), r.getY(), C (0x00ffffff), r.getX() + r.getWidth() * 0.6f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, corner);
     if (style == 5) { g.setColour (on ? C (0xffff6a3a) : C (0xff8a2a1a)); g.drawRoundedRectangle (r.reduced (1), corner, 2.0f); }
     if (t.isNotEmpty())
     {
@@ -175,14 +193,25 @@ void Face::paintPad (juce::Graphics& g, int i, const FaceState& s)
     auto r = rects[(size_t) c];
     const bool on = s.power && s.lit[(size_t) c];
     const bool down = s.pressed[(size_t) c];
-    if (down) r = r.translated (0, 2.0f);
-    g.setColour (C (0xaa000000)); g.fillRoundedRectangle (r.translated (0, down ? 2.5f : 5.0f).expanded (1), 6);
+    const float depth = 5.0f;
+    if (down) r = r.translated (0, depth - 1.5f);
+    const float lift = down ? 1.5f : depth;
+    for (int k = 5; k >= 1; --k)
+    {
+        g.setColour (C (0xff000000).withAlpha (0.11f));
+        g.fillRoundedRectangle (r.translated (lift * 0.7f + 1.5f, lift + 2.5f).expanded ((float) k * 1.2f), 5.0f + (float) k);
+    }
     if (on) glow (g, r, 10.0f, 5, C (0xffff4a1a));
-    g.setColour (on ? C (0xff8c4b3a) : C (0xff6f7068)); g.fillRoundedRectangle (r.translated (0, down ? 1.0f : 3.0f), 5);
+    const C sideC = on ? C (0xff8c4b3a) : C (0xff6f7068);
+    g.setColour (sideC); g.fillRoundedRectangle (r.translated (0, lift), 5);
+    g.setColour (sideC.darker (0.35f)); g.fillRoundedRectangle (r.translated (0, lift).withTrimmedTop (r.getHeight() * 0.55f), 5);
     const C t1 = on ? C (0xffffd6c7) : C (0xffe8e9e5), t2 = on ? C (0xffff9f80) : C (0xffc6c7c1);
     g.setGradientFill (juce::ColourGradient (t1, 0, r.getY(), t2, 0, r.getBottom(), false));
     g.fillRoundedRectangle (r, 5);
-    g.setColour (C (0x50ffffff)); g.drawLine (r.getX() + 5, r.getY() + 0.8f, r.getRight() - 5, r.getY() + 0.8f, 1.0f);
+    g.setColour (C (0x70ffffff)); g.drawLine (r.getX() + 5, r.getY() + 0.8f, r.getRight() - 5, r.getY() + 0.8f, 1.2f);
+    g.setGradientFill (juce::ColourGradient (C (0x30ffffff), r.getX(), r.getY(), C (0x00ffffff), r.getCentreX(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, 5);
+    g.setColour (C (0x30000000)); g.drawRoundedRectangle (r.reduced (0.4f), 5, 0.8f);
     if (s.padHas[(size_t) i])
     {
         g.setColour (C (0x55a02814));
@@ -195,36 +224,78 @@ void Face::paintPad (juce::Graphics& g, int i, const FaceState& s)
 
 void Face::paintKnob (juce::Graphics& g, juce::Point<float> c, float v)
 {
-    // skala
+    using MC = juce::MathConstants<float>;
+    // skala: crveno-narančaste točkice
     for (int i = 0; i <= 10; ++i)
     {
         const float a = juce::degreesToRadians (-135.0f + 27.0f * i);
-        const float rr = 35.0f, d = (i == 0 || i == 5 || i == 10) ? 4.0f : 3.0f;
-        g.setColour (col::red);
+        const float rr = 36.0f, d = (i == 0 || i == 5 || i == 10) ? 4.2f : 3.2f;
+        g.setColour (C (0xffff4a22));
         g.fillEllipse (c.x + std::sin (a) * rr - d / 2, c.y - std::cos (a) * rr - d / 2, d, d);
     }
-    const float rad = 27.0f;
-    g.setColour (C (0xcc000000)); g.fillEllipse (c.x - rad, c.y - rad + 4, rad * 2, rad * 2);
-    g.setColour (C (0xff0a0a0a)); g.fillEllipse (c.x - rad - 2, c.y - rad - 2, rad * 2 + 4, rad * 2 + 4);
-    // nazubljeni rub
-    for (int i = 0; i < 60; ++i)
+    const float rad = 25.0f, h = 5.0f; // polumjer i "visina" valjka
+
+    // meka sjena na ploči (svjetlo gore lijevo)
+    for (int i = 6; i >= 1; --i)
+    {
+        g.setColour (C (0xff000000).withAlpha (0.07f));
+        const float e = (float) i * 1.6f;
+        g.fillEllipse (c.x - rad - e + 4, c.y - rad - e + h + 5, (rad + e) * 2, (rad + e) * 2);
+    }
+    // bočna strana valjka s nazubljenim rebrima
+    {
+        juce::Path side;
+        side.addEllipse (c.x - rad, c.y - rad + h, rad * 2, rad * 2);
+        g.setColour (C (0xff0c0c0d)); g.fillPath (side);
+        g.setColour (C (0xff050505)); g.fillRect (c.x - rad, c.y, rad * 2, h);
+        for (int i = 0; i < 64; ++i)
+        {
+            const float a = MC::twoPi * i / 64.0f;
+            const float sx = std::sin (a), cy = std::cos (a);
+            if (cy > 0.15f) continue; // vidi se samo donja polovica
+            const float x = c.x + sx * rad, y = c.y - cy * rad;
+            const float light = juce::jlimit (0.0f, 1.0f, 0.35f - sx * 0.35f);
+            g.setColour (((i & 1) ? C (0xff2a2a2d) : C (0xff121213)).interpolatedWith (C (0xff58585c), light * 0.45f));
+            g.drawLine (x, y, x, y + h, 1.6f);
+        }
+    }
+    // gornja ploha: nazubljeni rub
+    for (int i = 0; i < 64; ++i)
     {
         juce::Path seg;
-        const float a0 = juce::MathConstants<float>::twoPi * i / 60.0f, a1 = a0 + juce::MathConstants<float>::twoPi / 60.0f;
-        seg.addPieSegment (c.x - rad, c.y - rad, rad * 2, rad * 2, a0, a1, 0.74f);
-        g.setColour ((i & 1) ? C (0xff1c1c1e) : C (0xff2d2d30));
+        const float a0 = MC::twoPi * i / 64.0f, a1 = a0 + MC::twoPi / 64.0f;
+        seg.addPieSegment (c.x - rad, c.y - rad, rad * 2, rad * 2, a0, a1, 0.80f);
+        const float light = 0.5f + 0.5f * std::cos (a0 + MC::pi * 0.25f); // svjetlije gore lijevo
+        g.setColour (((i & 1) ? C (0xff1a1a1c) : C (0xff2e2e32)).interpolatedWith (C (0xff6a6a70), light * 0.35f));
         g.fillPath (seg);
     }
-    const float ir = rad * 0.74f;
-    g.setGradientFill (juce::ColourGradient (C (0xff3c3c40), c.x - ir * 0.3f, c.y - ir * 0.4f, C (0xff19191c), c.x + ir, c.y + ir, true));
+    // gornja ploha: blago ispupčena, sa sjajem
+    const float ir = rad * 0.80f;
+    g.setGradientFill (juce::ColourGradient (C (0xff4a4a50), c.x - ir * 0.45f, c.y - ir * 0.5f, C (0xff111113), c.x + ir * 0.7f, c.y + ir * 0.8f, true));
     g.fillEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2);
-    // narančasti pokazivač
+    g.setColour (C (0x60000000)); g.drawEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2, 1.0f);
+    {
+        juce::Path arc; arc.addCentredArc (c.x, c.y, rad - 1.0f, rad - 1.0f, 0, -MC::pi * 0.85f, -MC::pi * 0.1f, true);
+        g.setColour (C (0x40ffffff)); g.strokePath (arc, juce::PathStrokeType (1.2f));
+    }
+    g.setGradientFill (juce::ColourGradient (C (0x38ffffff), c.x - ir * 0.35f, c.y - ir * 0.45f, C (0x00ffffff), c.x - ir * 0.35f + ir * 0.8f, c.y - ir * 0.45f + ir * 0.8f, true));
+    g.fillEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2);
+
+    // narančasti izbočeni pokazivač (kao na originalu)
     const float ang = juce::degreesToRadians (-135.0f + 270.0f * v);
-    juce::Path p;
-    p.addRoundedRectangle (-3.0f, -rad + 2.0f, 6.0f, 21.0f, 3.0f);
-    p.applyTransform (juce::AffineTransform::rotation (ang).translated (c.x, c.y));
-    g.setGradientFill (juce::ColourGradient (C (0xffff7a3a), c.x, c.y - rad, C (0xffff4d14), c.x, c.y, false));
-    g.fillPath (p);
+    const auto rot = juce::AffineTransform::rotation (ang).translated (c.x, c.y);
+    juce::Path ptr; ptr.addRoundedRectangle (-4.5f, -rad - 2.0f, 9.0f, rad * 0.78f, 4.5f);
+    juce::Path shadow (ptr); shadow.applyTransform (rot.translated (1.8f, 2.6f));
+    g.setColour (C (0x90000000)); g.fillPath (shadow);
+    juce::Path side (ptr); side.applyTransform (rot.translated (0.0f, 1.6f));
+    g.setColour (C (0xffb33a0a)); g.fillPath (side);
+    ptr.applyTransform (rot);
+    const auto tip = juce::Point<float> (0, -rad).transformedBy (rot), base = juce::Point<float> (0, -rad * 0.3f).transformedBy (rot);
+    g.setGradientFill (juce::ColourGradient (C (0xffffa060), tip.x, tip.y, C (0xffff4d10), base.x, base.y, false));
+    g.fillPath (ptr);
+    juce::Path shine; shine.addRoundedRectangle (-2.6f, -rad - 0.8f, 2.2f, rad * 0.62f, 1.1f);
+    shine.applyTransform (rot);
+    g.setColour (C (0x70ffffff)); g.fillPath (shine);
 }
 
 void Face::paintSeg (juce::Graphics& g, R r, const juce::String& str, bool on)
@@ -317,7 +388,7 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     for (int i = 0; i < 4; ++i)
     {
         auto r = rects[(size_t) (SetAudio + i)];
-        text (g, juce::CharPointer_UTF8 (setLbl[i]), R (r.getX() - 9, r.getBottom() + 2, r.getWidth() + 18, 19), 8.5f, red, juce::Justification::centredTop);
+        text (g, juce::CharPointer_UTF8 (setLbl[i]), R (r.getX() - 9, r.getBottom() + 2, r.getWidth() + 18, 21), 9.5f, red, juce::Justification::centredTop);
     }
     {
         auto r = rects[PowerSwitch];
@@ -386,8 +457,9 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     // ---- zaslon ----
     {
         R d (20, 198, 440, 150);
-        g.setColour (C (0x25ffffff)); g.fillRoundedRectangle (d.translated (0, 1), 5);
-        g.setGradientFill (juce::ColourGradient (C (0xff141416), 0, d.getY(), C (0xff09090a), 0, d.getBottom(), false));
+        g.setColour (C (0x30ffffff)); g.fillRoundedRectangle (d.translated (0, 1.2f), 5);
+        g.setColour (C (0xa0000000)); g.fillRoundedRectangle (d.translated (0, -1.0f), 5);
+        g.setGradientFill (juce::ColourGradient (C (0xff16161a), 0, d.getY(), C (0xff070708), 0, d.getBottom(), false));
         g.fillRoundedRectangle (d, 5);
         text (g, "BPM", R (98, 206, 40, 16), 13.0f, red, juce::Justification::centredLeft);
         paintSeg (g, R (128, 206, 86, 40), s.display, s.power);
@@ -419,6 +491,34 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
         ind ("LOOP", 298, 316, s.loop); ind ("ONE SHOT", 298, 332, ! s.loop);
         ind ("NORMAL", 368, 316, ! s.reverse); ind ("REVERSE", 368, 332, s.reverse);
     }
+    // sjaj stakla preko zaslona: odraz svjetla i prozora, kao da se nešto ogleda u njemu
+    {
+        R d (20, 198, 440, 150);
+        juce::Graphics::ScopedSaveState ss (g);
+        juce::Path clip; clip.addRoundedRectangle (d, 5);
+        g.reduceClipRegion (clip);
+        for (auto c : { ArrowDown, ArrowUp, Tap }) g.excludeClipRegion (rects[(size_t) c].expanded (1.0f, 4.0f).toNearestInt());
+        // široki dijagonalni odsjaj lampe
+        g.setGradientFill (juce::ColourGradient (C (0x2effffff), d.getX(), d.getY(), C (0x00ffffff), d.getX() + 190, d.getY() + 150, false));
+        g.fillRect (d);
+        // odraz prozora: dvije kose svijetle trake
+        juce::Path band1, band2;
+        band1.addQuadrilateral (250, 198, 318, 198, 236, 348, 168, 348);
+        band2.addQuadrilateral (332, 198, 352, 198, 270, 348, 250, 348);
+        g.setGradientFill (juce::ColourGradient (C (0x1cffffff), 0, 198, C (0x05ffffff), 0, 348, false));
+        g.fillPath (band1);
+        g.setGradientFill (juce::ColourGradient (C (0x14ffffff), 0, 198, C (0x03ffffff), 0, 348, false));
+        g.fillPath (band2);
+        // mrlja svjetla gore desno
+        g.setGradientFill (juce::ColourGradient (C (0x1affffff), 420, 206, C (0x00ffffff), 420, 266, true));
+        g.fillEllipse (370, 186, 100, 60);
+        // unutarnja sjena gornjeg ruba i svijetla linija donjeg ruba (udubljeno staklo)
+        g.setGradientFill (juce::ColourGradient (C (0x90000000), 0, d.getY(), C (0x00000000), 0, d.getY() + 7, false));
+        g.fillRect (d.withHeight (7));
+        g.setColour (C (0x22ffffff)); g.drawLine (d.getX() + 6, d.getBottom() - 1.0f, d.getRight() - 6, d.getBottom() - 1.0f, 1.0f);
+    }
+    g.setColour (C (0x55ffffff)); g.drawLine (26, 198.6f, 454, 198.6f, 0.8f);
+
     for (int i = 0; i < 5; ++i) paintButton (g, (Ctl) (Mode1 + i), {}, 3, s);
 
     // ---- natpisi i funkcijske tipke ----

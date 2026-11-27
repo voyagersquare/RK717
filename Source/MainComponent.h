@@ -94,6 +94,9 @@ private:
     void exportPad (int slot);
     void showPadMenu (int pad);
     void copyPad (int slot);
+    void browseForPad (int pad);
+    void previewFile (const juce::File& f);
+    void stopPreview();
     void pastePad (int slot);
     void loadAll();
     void saveSoon() { saveCountdown = 10; }
@@ -153,6 +156,12 @@ private:
     std::array<bool, 8> keyPadDown {};
 
     std::unique_ptr<juce::FileChooser> chooser;
+
+    // preslušavanje u prozoru za odabir datoteke
+    std::unique_ptr<juce::FilePreviewComponent> previewComp;
+    SampleData::Ptr previewSample;
+    int previewGen = 0;
+    juce::File lastBrowseDir;
 
     // COPY PAD / PASTE PAD: sempl i sve postavke pada (modovi, start/end točke, BPM)
     SampleData::Ptr clipSample;

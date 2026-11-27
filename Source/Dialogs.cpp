@@ -224,6 +224,7 @@ BANKE I MEMORIJA
 
 DATOTEKE
   Desni klik na pad: učitaj WAV / AIFF / FLAC / OGG / MP3, izvezi WAV, obriši.
+  U prozoru za odabir datoteke označeni zvuk se odmah preslušava (prvih 45 s).
   Datoteke se mogu povući mišem na pad. Sve se sprema u Dokumenti\RK-717.
 
 COPY PAD / PASTE PAD

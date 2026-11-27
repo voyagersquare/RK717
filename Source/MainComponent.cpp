@@ -9,7 +9,7 @@ static constexpr double internalSec = 32.0;           // interna memorija (banke
 static constexpr double secPerMB = 1048576.0 / 88200.0; // kartica: 16-bit / 44.1 kHz mono ≈ 11.9 s po MB
 static constexpr double bpmMin = 40, bpmMax = 250;
 // perspektiva: uređaj nagnut unatrag kao da stoji na stolu
-static constexpr float tiltDeg = 16.0f, camDist = 1500.0f, edgeH = 24.0f;
+static constexpr float tiltDeg = 26.0f, camDist = 1150.0f, edgeH = 34.0f;
 
 static double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
 
@@ -812,17 +812,115 @@ void MainComponent::showPadMenu (int pad)
     m.addItem (5, "Paste PAD   (Ctrl+V)" + (clipSample != nullptr ? "   [" + clipFrom + ": " + clipSample->name + "]" : juce::String()), clipSample != nullptr);
     m.showMenuAsync (juce::PopupMenu::Options(), [this, pad, s] (int r)
     {
-        if (r == 1)
-        {
-            chooser = std::make_unique<juce::FileChooser> (juce::String (juce::CharPointer_UTF8 ("Učitaj audio datoteku")), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
-            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                [this, pad] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) loadFileToPad (pad, fc.getResult()); });
-        }
+        if (r == 1) browseForPad (pad);
         else if (r == 2) exportPad (s);
         else if (r == 3) { engine.stop (s); removeSample (s); }
         else if (r == 4) copyPad (s);
         else if (r == 5) pastePad (s);
     });
+}
+
+// ---------------- preslušavanje u prozoru za odabir datoteke ----------------
+namespace
+{
+/** Ploča u prozoru za odabir: čim se označi datoteka, RK-717 je svira. */
+struct AudioPreview : public juce::FilePreviewComponent
+{
+    std::function<void (const juce::File&)> onSelect;
+    juce::String name, info;
+
+    AudioPreview() { setSize (230, 110); }
+
+    void selectedFileChanged (const juce::File& f) override
+    {
+        const bool audio = f.existsAsFile() && f.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3");
+        name = audio ? f.getFileName() : juce::String();
+        info = audio ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6  svira…")) : juce::String (juce::CharPointer_UTF8 ("Označi datoteku za preslušavanje"));
+        if (onSelect) onSelect (audio ? f : juce::File());
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (juce::Colour (0xff1d1e21));
+        auto r = getLocalBounds().reduced (10);
+        g.setColour (juce::Colour (0xffe8462a));
+        g.setFont (faceFont (15.0f));
+        g.drawText ("RK-717", r.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (juce::Colour (0xffbbbbbb));
+        g.setFont (faceFont (12.0f, false));
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("Preslušavanje")), r.removeFromTop (18), juce::Justification::centredLeft);
+        g.setColour (juce::Colours::white);
+        g.drawText (name, r.removeFromTop (18), juce::Justification::centredLeft, true);
+        g.setColour (juce::Colour (0xffff7a50));
+        g.drawText (info.isEmpty() ? juce::String (juce::CharPointer_UTF8 ("Označi datoteku za preslušavanje")) : info,
+                    r.removeFromTop (18), juce::Justification::centredLeft, true);
+    }
+};
+
+/** Čita samo početak datoteke (do 45 s) — dovoljno za preslušavanje, a brzo i za duge pjesme. */
+bool readPreview (const juce::File& f, juce::AudioBuffer<float>& out, double& sr)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr || r->lengthInSamples <= 0) return false;
+    const int n = (int) juce::jmin (r->lengthInSamples, (juce::int64) (r->sampleRate * 45.0));
+    const int ch = juce::jmin (2, (int) r->numChannels);
+    out.setSize (ch, n);
+    r->read (&out, 0, n, 0, true, ch > 1);
+    sr = r->sampleRate;
+    return true;
+}
+} // namespace
+
+void MainComponent::browseForPad (int pad)
+{
+    auto* pv = new AudioPreview();
+    pv->onSelect = [this] (const juce::File& f) { previewFile (f); };
+    previewComp.reset (pv);
+    chooser = std::make_unique<juce::FileChooser> (juce::String (juce::CharPointer_UTF8 ("Učitaj audio datoteku")), lastBrowseDir,
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3", true);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this, pad] (const juce::FileChooser& fc)
+        {
+            stopPreview();
+            const auto f = fc.getResult();
+            if (f != juce::File()) { lastBrowseDir = f.getParentDirectory(); loadFileToPad (pad, f); }
+        },
+        previewComp.get());
+}
+
+void MainComponent::previewFile (const juce::File& f)
+{
+    const int gen = ++previewGen;
+    engine.stop (previewSlot);
+    if (! power || f == juce::File()) return;
+    // dekodiranje u pozadini, da prozor za odabir ne zastaje
+    juce::Component::SafePointer<MainComponent> self (this);
+    juce::Thread::launch ([self, f, gen]
+    {
+        juce::AudioBuffer<float> buf; double sr = 44100;
+        const bool ok = readPreview (f, buf, sr);
+        juce::MessageManager::callAsync ([self, gen, ok, buf = std::move (buf), sr, name = f.getFileNameWithoutExtension()]() mutable
+        {
+            if (self == nullptr || gen != self->previewGen || ! ok) return;
+            SampleData::Ptr s = new SampleData();
+            s->buffer = std::move (buf);
+            s->sampleRate = sr;
+            s->name = name;
+            if (self->previewSample != nullptr) self->graveyard.add (self->previewSample);
+            self->previewSample = s;
+            self->engine.play (previewSlot, s, {});
+        });
+    });
+}
+
+void MainComponent::stopPreview()
+{
+    ++previewGen;
+    engine.stop (previewSlot);
+    if (previewSample != nullptr) { graveyard.add (previewSample); previewSample = nullptr; }
 }
 
 void MainComponent::copyPad (int slot)
@@ -994,6 +1092,7 @@ void MainComponent::saveAll()
     xml.setAttribute ("volume", volume); xml.setAttribute ("control", control);
     xml.setAttribute ("cardInserted", cardInserted); xml.setAttribute ("cardMB", cardMB);
     xml.setAttribute ("bpm", bpmGlobal); xml.setAttribute ("monitor", monitor);
+    xml.setAttribute ("browseDir", lastBrowseDir.getFullPathName());
     xml.setAttribute ("midiBase", midiBase); xml.setAttribute ("midiChannel", midiChannel);
     juce::StringArray midiOn;
     for (const auto& d : juce::MidiInput::getAvailableDevices())
@@ -1025,6 +1124,7 @@ void MainComponent::loadAll()
         volume = (float) xml->getDoubleAttribute ("volume", 0.7); control = (float) xml->getDoubleAttribute ("control", 0.5);
         cardInserted = xml->getBoolAttribute ("cardInserted"); cardMB = xml->getIntAttribute ("cardMB", 64);
         bpmGlobal = xml->getDoubleAttribute ("bpm", 120); monitor = xml->getBoolAttribute ("monitor");
+        if (xml->getStringAttribute ("browseDir").isNotEmpty()) lastBrowseDir = juce::File (xml->getStringAttribute ("browseDir"));
         midiBase = xml->getIntAttribute ("midiBase", 60); midiChannel = xml->getIntAttribute ("midiChannel", 0);
         midiOn = juce::StringArray::fromTokens (xml->getStringAttribute ("midiInputs"), "|", "");
         for (auto* e : xml->getChildWithTagNameIterator ("PAD"))
@@ -1136,14 +1236,29 @@ void MainComponent::renderTable()
         sh.closeSubPath();
         juce::DropShadow (juce::Colour (0xb0000000), juce::roundToInt (26 * p.K), { 0, 0 }).drawForPath (g, sh);
     }
-    // prednji rub kućišta (debljina)
+    // prednji rub kućišta (debljina): boja kućišta, svjetliji gornji rub, tamnije dno
     {
-        const auto bl = toScreen ({ 6, Face::H }), br = toScreen ({ Face::W - 6, Face::H });
-        juce::Rectangle<float> edge (bl.x, bl.y - 8 * p.K, br.x - bl.x, (edgeH + 8) * p.K);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c2d30), 0, edge.getY(), juce::Colour (0xff111113), 0, edge.getBottom(), false));
-        g.fillRoundedRectangle (edge, 12 * p.K);
-        g.setColour (juce::Colour (0x18ffffff));
-        g.drawLine (edge.getX() + 10 * p.K, edge.getY() + 8 * p.K + 1, edge.getRight() - 10 * p.K, edge.getY() + 8 * p.K + 1, 1.0f);
+        const auto bl = toScreen ({ 4, Face::H }), br = toScreen ({ Face::W - 4, Face::H });
+        juce::Rectangle<float> edge (bl.x, bl.y - 10 * p.K, br.x - bl.x, (edgeH + 10) * p.K);
+        // dodir sa stolom: uska tamna sjena tik ispod ruba
+        g.setColour (juce::Colour (0x90000000));
+        g.fillRoundedRectangle (edge.withTop (edge.getBottom() - 6 * p.K).expanded (6 * p.K, 3 * p.K), 8 * p.K);
+        juce::ColourGradient eg (juce::Colour (0xff3b3c40), 0, edge.getY() + 10 * p.K, juce::Colour (0xff141416), 0, edge.getBottom(), false);
+        eg.addColour (0.25, juce::Colour (0xff2e2f33));
+        g.setGradientFill (eg);
+        g.fillRoundedRectangle (edge, 13 * p.K);
+        // točkice kao na gornjoj plohi
+        juce::Random rnd (99);
+        for (int i = 0; i < (int) (edge.getWidth() * edge.getHeight() / 40); ++i)
+        {
+            g.setColour (juce::Colour (0xffd8d8d4).withAlpha (0.08f + rnd.nextFloat() * 0.18f));
+            g.fillRect (edge.getX() + rnd.nextFloat() * edge.getWidth(), edge.getY() + 10 * p.K + rnd.nextFloat() * (edge.getHeight() - 12 * p.K), 1.0f, 1.0f);
+        }
+        // svijetli rub na prijelazu s gornje plohe i sjaj na boku
+        g.setColour (juce::Colour (0x40ffffff));
+        g.drawLine (edge.getX() + 12 * p.K, edge.getY() + 10 * p.K + 1.0f, edge.getRight() - 12 * p.K, edge.getY() + 10 * p.K + 1.0f, 1.2f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0x14ffffff), edge.getX(), 0, juce::Colour (0x00ffffff), edge.getCentreX(), 0, false));
+        g.fillRoundedRectangle (edge, 13 * p.K);
     }
 }
 

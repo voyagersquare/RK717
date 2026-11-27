@@ -46,6 +46,7 @@ GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo i
 
 Ostalo:
 - Desni klik na pad nudi učitavanje audio datoteke (WAV, AIFF, FLAC, OGG, MP3), izvoz u WAV, brisanje te **Copy PAD / Paste PAD**. Datoteke se mogu i povući mišem na pad.
+- U prozoru za odabir datoteke označeni zvuk se odmah **preslušava** (prvih 45 sekundi); svira dok ne označiš drugu datoteku ili zatvoriš prozor.
 - **Copy PAD / Paste PAD** kopira sempl i sve postavke pada (TRIGGER/GATE, LOOP, REVERSE, START/END točke, BPM) na drugi pad, i u drugu banku. Na tipkovnici `Ctrl+C` / `Ctrl+V` rade s trenutnim padom.
 - Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `P` snimanje s računala, `F1`–`F6` efekti, `Esc` CANCEL, `Del` DEL, `Tab` A/B, `Shift+Tab` C/D, `Q` (drži) REMAIN, `↑`/`↓` BPM, `Ctrl+C` / `Ctrl+V` Copy / Paste PAD.
 - Potenciometri se okreću povlačenjem mišem gore/dolje ili kotačićem (Shift = fino); dvoklik vraća CONTROL na sredinu.
