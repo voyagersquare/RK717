@@ -23,7 +23,9 @@ Izrada Windows instalacije (`.exe` instaler i prijenosna `.exe` verzija):
 npm run dist
 ```
 
-Instalacija se radi i automatski na GitHubu. Nakon svakog pusha na `main` otvori karticu **Actions → Build**, otvori zadnje pokretanje i preuzmi **RK717-Windows** iz **Artifacts**.
+**Preuzimanje:** https://github.com/voyagersquare/RK717/releases/latest
+
+GitHub automatski radi novu verziju nakon svakog pusha na `main`. Za novu verziju u Releases povećaj `version` u `package.json`.
 
 ### U pregledniku
 Datoteku `index.html` otvori u Chromeu ili Edgeu.
