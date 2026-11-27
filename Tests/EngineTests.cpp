@@ -1,0 +1,178 @@
+// RK-717 — testovi audio jezgre bez sučelja (cmake -DRK717_BUILD_TESTS=ON)
+#include "Engine.h"
+#include <cstdio>
+#include <cmath>
+
+using namespace rk;
+
+static int failures = 0;
+#define CHECK(cond) do { if (! (cond)) { std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
+
+static juce::AudioBuffer<float> sine (double sr, double sec, double hz, int ch = 2)
+{
+    juce::AudioBuffer<float> b (ch, (int) (sr * sec));
+    for (int c = 0; c < ch; ++c)
+        for (int i = 0; i < b.getNumSamples(); ++i)
+            b.setSample (c, i, (float) (0.5 * std::sin (juce::MathConstants<double>::twoPi * hz * i / sr)));
+    return b;
+}
+
+struct Run
+{
+    Engine& e; std::vector<float> inL, inR, L, R; int block;
+    Run (Engine& en, int bs = 256) : e (en), inL ((size_t) bs), inR ((size_t) bs), L ((size_t) bs), R ((size_t) bs), block (bs) {}
+    /** obradi n blokova, vrati RMS izlaza i provjeri da nema NaN/Inf */
+    double blocks (int n, bool* bad = nullptr)
+    {
+        double sum = 0; long cnt = 0;
+        for (int b = 0; b < n; ++b)
+        {
+            e.processBlock (inL.data(), inR.data(), L.data(), R.data(), block);
+            for (int i = 0; i < block; ++i)
+            {
+                if (! std::isfinite (L[(size_t) i]) || ! std::isfinite (R[(size_t) i])) { if (bad) *bad = true; }
+                sum += L[(size_t) i] * L[(size_t) i]; ++cnt;
+            }
+        }
+        return std::sqrt (sum / (double) cnt);
+    }
+};
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    const double sr = 48000;
+
+    // ---- kvaliteta i memorija ----
+    {
+        auto src = sine (sr, 1.0, 440);
+        auto hifi = makeSample (src, sr, Quality::HiFi, true, "a");
+        auto lofi = makeSample (src, sr, Quality::LoFi2, false, "b");
+        CHECK (hifi->isStereo() && ! lofi->isStereo());
+        CHECK (std::abs (hifi->cost() - 2.0) < 0.01);      // 1 s stereo = 2 s HI-FI mono
+        CHECK (std::abs (lofi->cost() - 0.125) < 0.01);    // 1 s mono LO-FI 2 = 1/8
+        // LO-FI 2: sample&hold po 8 uzoraka
+        const float* d = lofi->buffer.getReadPointer (0);
+        CHECK (d[1000] == d[1001] && d[1000] == d[1007]);
+        // 8-bitna kvantizacija
+        CHECK (std::abs (d[1000] * 128.0f - std::round (d[1000] * 128.0f)) < 1e-4f);
+    }
+    // ---- BPM ----
+    CHECK (std::abs (guessBpm ((int) (sr * 2.0), sr) - 120.0) < 0.01); // 2 s = 4 dobe pri 120
+    CHECK (std::abs (guessBpm ((int) (sr * 1.5), sr) - 80.0) < 0.01);
+    CHECK (guessBpm (100, sr) == 0);
+
+    Engine e;
+    e.prepare (sr, 512);
+    e.setVolume (1.0f);
+    Run run (e);
+
+    auto smp = makeSample (sine (sr, 0.5, 220), sr, Quality::HiFi, true, "s");
+
+    // ---- one shot: svira pa sam stane ----
+    e.play (0, smp, {});
+    CHECK (e.isPlaying (0));
+    CHECK (run.blocks (10) > 0.1);
+    run.blocks (100);
+    CHECK (! e.isPlaying (0));
+    CHECK (run.blocks (5) < 1e-6);
+
+    // ---- loop + stop ----
+    PlayOptions lo; lo.loop = true;
+    e.play (1, smp, lo);
+    run.blocks (200);
+    CHECK (e.isPlaying (1));
+    e.stop (1);
+    run.blocks (4);
+    CHECK (! e.isPlaying (1));
+
+    // ---- reverse i start/end točke ----
+    PlayOptions rv; rv.reverse = true; rv.start = 1000; rv.end = 5000;
+    e.play (2, smp, rv);
+    run.blocks (1);
+    CHECK (e.position (2) < 5000 && e.position (2) > 1000);
+    run.blocks (30);
+    CHECK (! e.isPlaying (2));
+
+    // ---- svi efekti: zvuk prolazi, bez NaN ----
+    for (int f = 1; f <= 6; ++f)
+    {
+        e.setFx ((Fx) f);
+        for (float c : { 0.0f, 0.5f, 1.0f })
+        {
+            e.setControl (c);
+            e.setTimeRatio ((float) std::pow (2.0, (c - 0.5) * 2.0));
+            e.play (3, smp, lo);
+            bool bad = false;
+            const double rms = run.blocks (100, &bad);
+            CHECK (! bad);
+            if (rms <= 0.01) std::printf ("  (tiho: efekt %d, control %.1f, rms %.4f)\n", f, c, rms);
+            CHECK (rms > 0.01 || ((f == (int) Fx::Filter1 || f == (int) Fx::Filter2) && c != 0.5f));
+            CHECK (rms < 2.0);
+            e.stop (3); run.blocks (4);
+        }
+    }
+    e.setFx (Fx::None);
+
+    // ---- TIME: tempo se mijenja (pozicija napreduje brže) ----
+    {
+        e.setFx (Fx::Time);
+        e.setTimeRatio (2.0f);
+        run.blocks (40); // izglađivanje omjera
+        e.play (4, smp, lo);
+        run.blocks (10);
+        const double p0 = e.position (4);
+        run.blocks (10);
+        const double adv = e.position (4) - p0;
+        CHECK (adv > 256 * 10 * 1.7 || adv < 0); // ~2× brže (ili omotano u petlji)
+        e.stop (4); run.blocks (4);
+        e.setFx (Fx::None);
+    }
+
+    // ---- snimanje s ulaza ----
+    {
+        for (int i = 0; i < run.block; ++i) { run.inL[(size_t) i] = 0.25f; run.inR[(size_t) i] = -0.25f; }
+        e.setInGain (1.0f);
+        e.startRecording();
+        run.blocks (100);
+        double rsr = 0;
+        auto rec = e.stopRecording (rsr);
+        CHECK (rsr == sr);
+        CHECK (rec.getNumSamples() == 100 * run.block);
+        CHECK (std::abs (rec.getSample (0, 500) - 0.25f) < 0.01f);
+        CHECK (std::abs (rec.getSample (1, 500) + 0.25f) < 0.01f);
+        // SOURCE: snima se izlaz (resampling)
+        e.setSource (true);
+        e.startRecording();
+        run.blocks (10);
+        rec = e.stopRecording (rsr);
+        CHECK (rec.getNumSamples() == 10 * run.block);
+        e.setSource (false);
+        std::fill (run.inL.begin(), run.inL.end(), 0.0f); std::fill (run.inR.begin(), run.inR.end(), 0.0f);
+    }
+
+    // ---- limiter: izlaz nikad preko 1 ----
+    {
+        auto loud = makeSample (sine (sr, 0.5, 100), sr, Quality::HiFi, true, "l");
+        for (int s = 0; s < 8; ++s) e.play (s, loud, lo);
+        e.setVolume (1.4f);
+        run.blocks (50);
+        float mx = 0;
+        for (int b = 0; b < 50; ++b)
+        {
+            e.processBlock (run.inL.data(), run.inR.data(), run.L.data(), run.R.data(), run.block);
+            for (auto v : run.L) mx = std::max (mx, std::abs (v));
+        }
+        CHECK (mx <= 1.0f);
+        e.stopAll(); run.blocks (4);
+    }
+
+    // ---- brisanje sempla dok svira ----
+    e.play (5, smp, lo);
+    e.removeSample (smp.get());
+    CHECK (! e.isPlaying (5));
+    run.blocks (4);
+
+    std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

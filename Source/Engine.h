@@ -1,0 +1,144 @@
+#pragma once
+// RK-717 — audio jezgra: reprodukcija padova, efekti, ulaz, snimanje.
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <atomic>
+#include <array>
+#include <vector>
+#include "LoopbackCapture.h"
+
+namespace rk
+{
+enum class Quality { HiFi = 0, Standard, LoFi1, LoFi2 };
+enum class Fx { None = 0, Pitch, Time, Delay, Filter1, Filter2, RingMod };
+
+constexpr int numBanks = 4, padsPerBank = 8, numSlots = numBanks * padsPerBank;
+
+int qualityFactor (Quality q);
+int qualityBits (Quality q);
+juce::String qualityName (Quality q);
+
+/** Jedan sempl (mono ili stereo) u vlastitoj frekvenciji uzorkovanja. */
+struct SampleData : public juce::ReferenceCountedObject
+{
+    using Ptr = juce::ReferenceCountedObjectPtr<SampleData>;
+    juce::AudioBuffer<float> buffer;   // 1 ili 2 kanala
+    double sampleRate = 44100.0;
+    Quality quality = Quality::HiFi;
+    juce::String name;
+
+    int length() const { return buffer.getNumSamples(); }
+    bool isStereo() const { return buffer.getNumChannels() > 1; }
+    /** "cijena" u sekundama HI-FI MONO (za izračun slobodne memorije) */
+    double cost() const;
+};
+
+/** Degradacija prema kvaliteti (niža frekvencija + manja bitna dubina) i mono/stereo. */
+SampleData::Ptr makeSample (const juce::AudioBuffer<float>& src, double sr, Quality q, bool stereo, const juce::String& name);
+
+/** Procjena BPM-a iz duljine (pretpostavlja 1, 2, 4… taktova u rasponu 80–160). 0 = nepoznato. */
+double guessBpm (int length, double sr);
+
+struct PlayOptions { int start = 0, end = -1; bool loop = false, reverse = false; };
+
+class Engine : public juce::AudioIODeviceCallback
+{
+public:
+    Engine();
+    ~Engine() override;
+
+    // ---- naredbe iz sučelja (message thread) ----
+    void play (int slot, SampleData::Ptr s, PlayOptions o);
+    void stop (int slot);
+    void stopAll();
+    void setLoop (int slot, bool loop);
+    void removeSample (const SampleData* s);
+
+    void setFx (Fx f);
+    void setControl (float v)   { ctl.store (v); }
+    void setVolume (float v)    { volume.store (v); }
+    void setInGain (float v)    { inGain.store (v); }
+    void setSource (bool on)    { source.store (on); }
+    void setMonitor (bool on)   { monitor.store (on); }
+    void setTimeRatio (float r) { timeTarget.store (r); }
+
+    /** Ulaz s računala (WASAPI loopback) umjesto MIC / LINE IN. */
+    bool setComputerInput (bool on);
+    bool isComputerInput() const { return pcInput.load(); }
+    juce::String getComputerInputError() const { return loopback.getLastError(); }
+
+    void startRecording();
+    /** Zaustavlja snimanje i vraća snimljeno (stereo) i frekvenciju uzorkovanja. */
+    juce::AudioBuffer<float> stopRecording (double& srOut);
+    bool isRecording() const { return recording.load(); }
+    /** Prebacuje snimljeno iz FIFO-a u međuspremnik (zove se iz timera). */
+    void drainRecording();
+    double recordedSeconds() const;
+
+    // ---- stanje za sučelje ----
+    bool isPlaying (int slot) const { return playing[(size_t) slot].load(); }
+    double position (int slot) const { return positions[(size_t) slot].load(); }
+    float takePeak() { return peak.exchange (0.0f); }
+    double getSampleRate() const { return sampleRate.load(); }
+
+    // ---- AudioIODeviceCallback ----
+    void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut,
+                                           int numSamples, const juce::AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+    void audioDeviceStopped() override;
+
+    /** Za testove: obrada bloka bez uređaja. */
+    void processBlock (const float* inL, const float* inR, float* outL, float* outR, int n);
+    void prepare (double sr, int maxBlock);
+
+private:
+    struct Voice
+    {
+        bool active = false, release = false, loop = false, reverse = false;
+        SampleData::Ptr smp;
+        int start = 0, end = 0;
+        double tl = 0, step = 1, aStart = 0, bStart = 0;
+        int grainPhase = 0;
+        float env = 0;
+    };
+
+    void renderVoices (float* L, float* R, int n);
+    bool readVoice (const Voice& v, double pos, float& l, float& r) const;
+    void processFx (float* L, float* R, int n);
+    void resetFx();
+    void svfCoef (double fc, double k);
+    void writeRec (const float* L, const float* R, int n, juce::AbstractFifo& fifo, std::vector<float>& ringL, std::vector<float>& ringR);
+
+    juce::SpinLock voiceLock;
+    std::array<Voice, numSlots> voices;
+    std::array<std::atomic<bool>, numSlots> playing;
+    std::array<std::atomic<double>, numSlots> positions;
+
+    std::atomic<double> sampleRate { 44100.0 };
+    std::atomic<int> fxType { 0 };
+    int fxActive = 0;
+    std::atomic<float> ctl { 0.5f }, volume { 0.5f }, inGain { 1.0f }, timeTarget { 1.0f };
+    std::atomic<bool> source { false }, monitor { false }, pcInput { false }, recording { false };
+    std::atomic<float> peak { 0.0f };
+    double ctlS = 0.5, inGainS = 1.0, volS = 0.5, timeRatio = 1.0;
+
+    // efekti
+    std::vector<float> dlL, dlR; int dlW = 0; double dlTime = 0;
+    std::vector<float> psL, psR; int psW = 0; double psD = 0; int psWin = 2400;
+    double f1[2] {}, f2[2] {}, fa1 = 0, fa2 = 0, fa3 = 0, fk = 0.3;
+    double rmPhase = 0;
+    float limGain = 1.0f;
+
+    std::vector<float> tmpL, tmpR, inL, inR, zero;
+
+    // snimanje: uređaj i računalo pišu u vlastite FIFO-e
+    static constexpr int ringSize = 1 << 19;
+    juce::AbstractFifo devFifo { ringSize }, pcFifo { ringSize };
+    std::vector<float> devRingL, devRingR, pcRingL, pcRingR;
+    std::vector<float> recL, recR;
+    std::atomic<bool> recFromPc { false };
+    double recRate = 44100.0;
+
+    LoopbackCapture loopback;
+};
+} // namespace rk

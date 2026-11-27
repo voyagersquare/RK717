@@ -1,36 +1,26 @@
 # RK717 — RK-717 Sampler
 
-Samostalni softverski sampler za Windows. Rađen je po uzoru na klasične kompaktne semplere s početka 2000-ih: 8 padova, 4 banke, 6 efekata u stvarnom vremenu, sempliranje s mikrofona ili LINE IN ulaza u četiri kvalitete i memorijska kartica.
+Samostalni sampler za Windows (C++ / JUCE) po uzoru na klasične kompaktne semplere s početka 2000-ih. Ima 8 padova, 4 banke, 6 efekata u stvarnom vremenu, sempliranje s mikrofona, LINE IN ulaza ili **izravno s računala** u četiri kvalitete, memorijsku karticu, **ASIO** i MIDI.
 
 ![RK-717](docs/screenshot.png)
 
-## Pokretanje
-
-### Kao desktop program (preporučeno)
-Potreban je [Node.js](https://nodejs.org) 18 ili noviji.
-
-```bash
-npm install
-```
-
-```bash
-npm start
-```
-
-Izrada Windows instalacije (`.exe` instaler i prijenosna `.exe` verzija):
-
-```bash
-npm run dist
-```
-
 **Preuzimanje:** https://github.com/voyagersquare/RK717/releases/latest
+- `RK-717-Setup-x.y.z.exe` je instaler (izbornik Start, ikona na radnoj površini, deinstalacija).
+- `RK-717-x.y.z-portable.exe` je prijenosna verzija koja radi bez instalacije.
 
-GitHub automatski radi novu verziju nakon svakog pusha na `main`. Za novu verziju u Releases povećaj `version` u `package.json`.
+GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo izdanje u Releases povećaj `VERSION` u `CMakeLists.txt`.
 
-### U pregledniku
-Datoteku `index.html` otvori u Chromeu ili Edgeu.
+## Gornji red
 
-## Kontrole
+| Tipka | Funkcija |
+|---|---|
+| **AUDIO / ASIO POSTAVKE** | vrsta drivera: **ASIO** (ASIO4ALL, FlexASIO, driveri zvučnih kartica), Windows Audio ili DirectSound; izlaz, ulaz (MIC / LINE IN), frekvencija uzorkovanja, veličina međuspremnika (latencija) |
+| **MIDI POSTAVKE** | MIDI kontroleri, MIDI kanal (ili svi) i nota za PAD 1 |
+| **SNIMANJE S RAČUNALA** | kad svijetli, REC snima zvuk koji računalo reproducira (YouTube, Spotify, drugi programi…), bez kabela i virtualnih uređaja (WASAPI loopback) |
+| **UPUTE** | kratke upute |
+| **POWER** | uključivanje i isključivanje |
+
+## Kontrole uređaja
 
 | Kontrola | Funkcija |
 |---|---|
@@ -38,9 +28,8 @@ Datoteku `index.html` otvori u Chromeu ili Edgeu.
 | **CONTROL** | parametar aktivnog efekta; u REC načinu služi kao **REC LEVEL** (s lampicom **PEAK**) |
 | **PITCH** | visina tona ±12 polutonova, tempo se ne mijenja |
 | **TIME** | time-stretch 0.5×–2×, visina tona se ne mijenja; zaslon pokazuje novi BPM |
-| **DELAY** | jeka, CONTROL određuje vrijeme kašnjenja |
-| **FILTER 1** | rezonantni niskopropusni filtar |
-| **FILTER 2** | rezonantni pojasnopropusni filtar |
+| **DELAY** | jeka, vrijeme kašnjenja 20 ms – 1.5 s |
+| **FILTER 1 / FILTER 2** | rezonantni niskopropusni / pojasnopropusni filtar |
 | **RING MOD** | prstenasti modulator |
 | **BPM ▼▲ / TAP** | podešavanje tempa; TAP trepće u ritmu |
 | 5 tipki ispod zaslona | HI-FI/STANDARD/LO-FI 1/LO-FI 2 · MONO/STEREO · TRIGGER/GATE · LOOP/ONE SHOT · NORMAL/REVERSE |
@@ -49,27 +38,44 @@ Datoteku `index.html` otvori u Chromeu ili Edgeu.
 | **MARK** | start/end točke: dok pad svira MARK (početak) pa MARK (kraj) |
 | **CANCEL** | izlaz iz načina rada ili zaustavljanje svih padova |
 | **REMAIN** | preostalo vrijeme; drži REMAIN + pad = odabir pada bez zvuka (CURRENT PAD) |
-| **A/B · C/D** | banke: A/B interna memorija, C/D memorijska kartica |
+| **A/B · C/D** | banke: A/B interna memorija (~32 s HI-FI mono), C/D memorijska kartica |
 | **HOLD** | zadržava padove u GATE načinu |
 | **SOURCE** | efekt se primjenjuje i na ulaz; tada REC snima cijeli izlaz (resampling) |
-| **MEMORY CARD** | umetanje, spremanje i učitavanje kartice (`.rkcard`) |
-| **LINE IN / MIC / MIDI IN** | klik otvara postavke ulaza i MIDI-ja |
+| **MEMORY CARD** | nova kartica (8–128 MB), spremanje i učitavanje kartice (`.rkcard`), vađenje |
+| **MIC** | otvara audio postavke |
 
 Ostalo:
-- Desni klik na pad nudi učitavanje audio datoteke (WAV, MP3, FLAC…), izvoz u WAV i brisanje. Datoteke se mogu i povući mišem na pad.
-- Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `F1`–`F6` efekti, `Esc` CANCEL, `?` upute.
-- MIDI IN: note C4–G4 (60–67) sviraju padove 1–8. Početna nota mijenja se u postavkama.
-- Semplovi i postavke spremaju se automatski i ostaju sačuvani između pokretanja.
+- Desni klik na pad nudi učitavanje audio datoteke (WAV, AIFF, FLAC, OGG, MP3), izvoz u WAV i brisanje. Datoteke se mogu i povući mišem na pad.
+- Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `P` snimanje s računala, `F1`–`F6` efekti, `Esc` CANCEL, `Del` DEL, `Tab` A/B, `Shift+Tab` C/D, `Q` (drži) REMAIN, `↑`/`↓` BPM.
+- Potenciometri se okreću povlačenjem mišem gore/dolje ili kotačićem (Shift = fino); dvoklik vraća CONTROL na sredinu.
+- Semplovi i postavke spremaju se automatski u `Dokumenti\RK-717`.
+
+## Izrada iz izvornog koda
+
+Potrebni su CMake 3.22+ i Visual Studio 2022 s komponentom „Desktop development with C++”. JUCE se preuzima automatski.
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+```bash
+cmake --build build --config Release
+```
+
+Za ASIO preuzmi [Steinberg ASIO SDK](https://www.steinberg.net/asiosdk) i dodaj `-DRK717_ASIO_SDK=<mapa SDK-a>` (mapa koja sadrži `common/iasiodrv.h`). Testovi audio jezgre se uključuju s `-DRK717_BUILD_TESTS=ON`.
 
 ## Struktura
 
 ```
-index.html          izgled ploče uređaja
-css/style.css       grafika, perspektiva i stol
-js/dsp-worklet.js   audio jezgra: reprodukcija, efekti, snimanje
-js/engine.js        AudioContext, ulaz, MIDI
-js/storage.js       pohrana, WAV, kartica, kvalitete sempliranja
-js/ui.js            7-segmentni zaslon i potenciometri
-js/app.js           logika uređaja
-electron/main.js    Windows program (Electron)
+Source/Main.cpp            program i prozor
+Source/MainComponent.*     logika uređaja, perspektiva, miš, tipkovnica, MIDI, spremanje
+Source/Face.*              crtanje ploče uređaja i raspored kontrola
+Source/Engine.*            audio jezgra: padovi, efekti, ulaz, snimanje, kvalitete
+Source/LoopbackCapture.*   snimanje zvuka s računala (WASAPI loopback)
+Source/Dialogs.*           AUDIO/ASIO, MIDI, upute, memorijska kartica
+Source/Storage.*           čitanje/pisanje audio datoteka
+Tests/EngineTests.cpp      testovi audio jezgre
+installer/RK717.iss        Windows instaler (Inno Setup)
 ```
+
+ASIO je zaštitni znak tvrtke Steinberg Media Technologies GmbH. Font Liberation Sans koristi se pod licencom SIL Open Font License (`Resources/LiberationSans-OFL.txt`).

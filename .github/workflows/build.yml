@@ -3,45 +3,82 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm install
-      - run: npm run dist
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      # Steinberg ASIO SDK (ASIO4ALL, FlexASIO, ASIO driveri zvučnih kartica).
+      # Ako preuzimanje ne uspije, program se izrađuje bez ASIO-a.
+      - name: Get ASIO SDK
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri "https://www.steinberg.net/asiosdk" -OutFile asiosdk.zip -UserAgent "Mozilla/5.0" -MaximumRedirection 10
+          Expand-Archive asiosdk.zip -DestinationPath asiosdk
+          $h = Get-ChildItem asiosdk -Recurse -Filter iasiodrv.h | Select-Object -First 1
+          if ($h) {
+            $root = Split-Path (Split-Path $h.FullName)
+            "ASIO_SDK=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "ASIO SDK found at $root"
+          } else { Write-Host "iasiodrv.h not found in the download" }
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(RK717 VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DRK717_BUILD_TESTS=ON "-DRK717_ASIO_SDK=$env:ASIO_SDK"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Engine tests
+        shell: pwsh
+        run: |
+          $t = Get-ChildItem build -Recurse -Filter RK717Tests.exe | Select-Object -First 1
+          & $t.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # standardni Windows instaler (Inno Setup): Program Files, izbornik Start, ikona na radnoj površini, deinstalacija
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /DAppVersion=${{ steps.ver.outputs.version }} installer\RK717.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item build\RK717_artefacts\Release\RK-717.exe "build\installer\RK-717-${{ steps.ver.outputs.version }}-portable.exe"
+
       - uses: actions/upload-artifact@v4
         with:
           name: RK717-Windows
-          path: dist/*.exe
+          path: build/installer/*.exe
           if-no-files-found: error
-      # objavi (ili osvježi) Release za verziju iz package.json, npr. v1.0.0
-      - id: ver
-        shell: bash
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+
+      # objavi (ili osvježi) Release za verziju iz CMakeLists.txt
+      - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: RK-717 Sampler v${{ steps.ver.outputs.version }}
           make_latest: true
-          files: dist/*.exe
+          files: build/installer/*.exe
           body: |
-            **RK-717 Sampler za Windows**
+            **RK-717 Sampler za Windows** (C++ / JUCE, ASIO)
 
-            - `RK-717.Sampler.Setup.*.exe` — instaler
-            - `RK-717.Sampler.*.exe` — prijenosna verzija (bez instalacije)
+            - `RK-717-Setup-*.exe` — instaler
+            - `RK-717-*-portable.exe` — prijenosna verzija (bez instalacije)
 
             Kod prvog pokretanja Windows može prikazati "Windows je zaštitio vaše računalo": **Više informacija → Svejedno pokreni**.

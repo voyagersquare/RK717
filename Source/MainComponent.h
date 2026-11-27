@@ -1,0 +1,156 @@
+#pragma once
+// RK-717 — glavni prozor: logika uređaja, crtanje u perspektivi, miš/tipkovnica/MIDI.
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "Engine.h"
+#include "Face.h"
+
+namespace rk
+{
+struct PadCfg
+{
+    bool gate = false, loop = false, reverse = false, markOn = false;
+    int markStart = -1, markEnd = -1;
+    double bpm = 0;
+};
+
+class MainComponent : public juce::Component,
+                      private juce::Timer,
+                      public juce::FileDragAndDropTarget,
+                      private juce::MidiInputCallback
+{
+public:
+    MainComponent();
+    ~MainComponent() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
+    bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+
+    void saveAll();
+
+    // za dijaloge
+    juce::AudioDeviceManager& getDeviceManager() { return deviceManager; }
+    int midiBase = 60, midiChannel = 0; // 0 = svi kanali
+    void onMidiSettingsChanged() { saveSoon(); }
+
+private:
+    enum class Mode { Normal, RecStandby, RecArmed, Recording, Del, DelSel, Mark };
+
+    // ---- logika ----
+    void timerCallback() override;
+    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    void press (Ctl c, const juce::MouseEvent* e);
+    void release (Ctl c);
+    void powerOn();
+    void powerOff();
+    void padDown (int pad);
+    void padUp (int pad);
+    bool startPad (int pad);
+    void stopSlot (int slot);
+    void recButton();
+    void exitRec();
+    void stopRecording (bool discard);
+    void cancel();
+    void delButton();
+    void markButton();
+    void bankButton (bool card);
+    void fxButton (Fx f);
+    void modeButton (int m);
+    void holdButton();
+    void sourceButton();
+    void pcButton();
+    void tap();
+    void setControl (float v);
+    void applyInGain();
+    void flash (const juce::String& t, int ms = 900);
+    juce::String displayText();
+    juce::String ctlText();
+    double curBpm();
+    void setCurBpm (double b);
+    static juce::String fmtBpm (double b);
+    void updateFace();
+
+    // ---- memorija ----
+    double capacitySec (bool card) const;
+    double usedSec (bool card) const;
+    double remainSec() const;
+    static bool isCardBank (int bank) { return bank >= 2; }
+    int slotOf (int pad) const { return bank * padsPerBank + pad; }
+    static juce::String slotName (int slot) { return juce::String::charToString ((juce::juce_wchar) ('A' + slot / padsPerBank)) + juce::String (slot % padsPerBank + 1); }
+
+    // ---- semplovi i pohrana ----
+    bool importAudio (int slot, const juce::AudioBuffer<float>& buf, double sr, const juce::String& name);
+    void storeSample (int slot, SampleData::Ptr s);
+    void removeSample (int slot);
+    void loadFileToPad (int pad, const juce::File& f);
+    void exportPad (int slot);
+    void showPadMenu (int pad);
+    void loadAll();
+    void saveSoon() { saveCountdown = 10; }
+    juce::File settingsFile() const;
+    void ejectCard();
+    void openCardDialog();
+    void saveCardToFile();
+    void loadCardFromFile();
+    void insertNewCard (int mb);
+
+    // ---- perspektiva ----
+    struct Projection { float K = 1, offX = 0, offY = 0; };
+    Projection proj() const;
+    juce::Point<float> toFace (juce::Point<float> screen) const;
+    juce::Point<float> toScreen (juce::Point<float> face) const;
+    void renderTable();
+
+    juce::AudioDeviceManager deviceManager;
+    Engine engine;
+    Face face;
+    FaceState fs, lastFs;
+    juce::Image faceImage, tableImage, warpedImage;
+    void warpFace();
+    float faceImageScale = 0;
+    bool faceDirty = true;
+
+    // stanje uređaja
+    bool power = false;
+    int bank = 0, lastInt = 0, lastCard = 2, cur = 0;
+    Quality recQuality = Quality::HiFi;
+    bool recStereo = true;
+    Mode mode = Mode::Normal;
+    int recTarget = -1, delTarget = -1, markTmp = -1;
+    double recLimit = 0;
+    Fx fx = Fx::None;
+    bool hold = false, source = false, monitor = false, remainHeld = false;
+    float volume = 0.7f, control = 0.5f;
+    bool cardInserted = false;
+    int cardMB = 64;
+    double bpmGlobal = 120;
+    juce::String flashText;
+    double flashUntil = 0, ctlShowUntil = 0, indOverrideUntil = 0, peakUntil = 0;
+    juce::Array<double> taps;
+    double beatPhase = 0, lastTick = 0;
+    int saveCountdown = 0;
+
+    std::array<SampleData::Ptr, numSlots> samples;
+    std::array<PadCfg, numSlots> cfg;
+    std::array<bool, numSlots> latched {}, held {};
+    juce::ReferenceCountedArray<SampleData> graveyard;
+
+    // miš
+    Ctl dragCtl = CtlNone;
+    float dragStartValue = 0;
+    int dragStartY = 0;
+    int arrowDir = 0; double arrowNext = 0, arrowDelay = 0;
+    std::array<bool, 8> keyPadDown {};
+
+    std::unique_ptr<juce::FileChooser> chooser;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
+};
+} // namespace rk

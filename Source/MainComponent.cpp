@@ -1,0 +1,1185 @@
+#include "MainComponent.h"
+#include "Storage.h"
+#include "Dialogs.h"
+#include <cmath>
+
+namespace rk
+{
+static constexpr double internalSec = 32.0;           // interna memorija (banke A+B): ~32 s HI-FI MONO
+static constexpr double secPerMB = 1048576.0 / 88200.0; // kartica: 16-bit / 44.1 kHz mono ≈ 11.9 s po MB
+static constexpr double bpmMin = 40, bpmMax = 250;
+// perspektiva: uređaj nagnut unatrag kao da stoji na stolu
+static constexpr float tiltDeg = 16.0f, camDist = 1500.0f, edgeH = 24.0f;
+
+static double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
+
+MainComponent::MainComponent()
+{
+    setWantsKeyboardFocus (true);
+    setOpaque (true);
+    setSize (640, 880);
+
+    loadAll();
+    deviceManager.addMidiInputDeviceCallback ({}, this);
+    powerOn();
+    lastTick = nowMs();
+    startTimerHz (30);
+}
+
+MainComponent::~MainComponent()
+{
+    saveAll();
+    deviceManager.removeMidiInputDeviceCallback ({}, this);
+    deviceManager.removeAudioCallback (&engine);
+    engine.setComputerInput (false);
+    deviceManager.closeAudioDevice();
+}
+
+// =========================================================================================
+// napajanje
+void MainComponent::powerOn()
+{
+    if (power) return;
+    if (deviceManager.getCurrentAudioDevice() == nullptr)
+    {
+        std::unique_ptr<juce::XmlElement> state;
+        auto xml = juce::XmlDocument::parse (settingsFile());
+        if (xml != nullptr)
+            if (auto* a = xml->getChildByName ("DEVICESETUP")) state = std::make_unique<juce::XmlElement> (*a);
+        deviceManager.initialise (2, 2, state.get(), true);
+        deviceManager.removeAudioCallback (&engine);
+        deviceManager.addAudioCallback (&engine);
+    }
+    else deviceManager.restartLastAudioDevice();
+    power = true;
+    engine.setVolume (volume * volume * 1.4f);
+    engine.setControl (control);
+    engine.setFx (fx);
+    engine.setMonitor (monitor);
+    engine.setSource (source);
+    applyInGain();
+    flash (" On", 600);
+}
+
+void MainComponent::powerOff()
+{
+    if (mode == Mode::Recording) stopRecording (true);
+    mode = Mode::Normal;
+    engine.stopAll();
+    power = false;
+    hold = false; source = false; fx = Fx::None;
+    engine.setFx (fx); engine.setSource (false);
+    if (engine.isComputerInput()) engine.setComputerInput (false);
+    juce::Timer::callAfterDelay (150, [this] { if (! power) deviceManager.closeAudioDevice(); });
+}
+
+// =========================================================================================
+// memorija
+double MainComponent::capacitySec (bool card) const
+{
+    return card ? (cardInserted ? cardMB * secPerMB : 0.0) : internalSec;
+}
+
+double MainComponent::usedSec (bool card) const
+{
+    double u = 0;
+    for (int s = 0; s < numSlots; ++s)
+        if (samples[(size_t) s] != nullptr && isCardBank (s / padsPerBank) == card) u += samples[(size_t) s]->cost();
+    return u;
+}
+
+double MainComponent::remainSec() const
+{
+    const bool card = isCardBank (bank);
+    const double free = juce::jmax (0.0, capacitySec (card) - usedSec (card));
+    return free * qualityFactor (recQuality) / (recStereo ? 2.0 : 1.0);
+}
+
+// =========================================================================================
+// BPM i zaslon
+double MainComponent::curBpm()
+{
+    const int s = slotOf (cur);
+    if (samples[(size_t) s] != nullptr && cfg[(size_t) s].bpm > 0) return cfg[(size_t) s].bpm;
+    return bpmGlobal;
+}
+
+void MainComponent::setCurBpm (double b)
+{
+    b = juce::jlimit (bpmMin, bpmMax, std::round (b * 10) / 10);
+    const int s = slotOf (cur);
+    if (samples[(size_t) s] != nullptr) cfg[(size_t) s].bpm = b; else bpmGlobal = b;
+    saveSoon();
+}
+
+juce::String MainComponent::fmtBpm (double b)
+{
+    if (b <= 0) return "---";
+    if (b >= 100) return juce::String (juce::roundToInt (b));
+    return juce::String (std::round (b * 10) / 10, 1);
+}
+
+void MainComponent::flash (const juce::String& t, int ms) { flashText = t; flashUntil = nowMs() + ms; }
+
+static double timeRatioFor (float c) { return std::pow (2.0, (c - 0.5) * 2.0); }
+
+juce::String MainComponent::ctlText()
+{
+    const float c = control;
+    if (mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording) return juce::String (juce::roundToInt (c * 99));
+    switch (fx)
+    {
+        case Fx::Pitch: { const int s = juce::roundToInt ((c - 0.5f) * 24.0f); return s > 0 ? " " + juce::String (s) : juce::String (s); }
+        case Fx::Time:  return fmtBpm (curBpm() * timeRatioFor (c));
+        default:        return juce::String (juce::roundToInt (c * 99));
+    }
+}
+
+juce::String MainComponent::displayText()
+{
+    const double now = nowMs();
+    if (flashText.isNotEmpty() && now < flashUntil) return flashText;
+    auto secs = [] (double t) { return t < 10 ? juce::String (t, 1) : juce::String ((int) juce::jmin (999.0, std::floor (t))); };
+    if (mode == Mode::Recording) return secs (engine.recordedSeconds());
+    if (remainHeld || mode == Mode::RecStandby || mode == Mode::RecArmed) return secs (remainSec());
+    if (now < ctlShowUntil) return ctlText();
+    if (mode == Mode::Del || mode == Mode::DelSel) return "dEL";
+    if (fx == Fx::Time) return fmtBpm (curBpm() * timeRatioFor (control));
+    return fmtBpm (curBpm());
+}
+
+void MainComponent::updateFace()
+{
+    const double now = nowMs();
+    const bool blinkOn = std::fmod (now, 500.0) < 250.0;
+    FaceState s;
+    s.power = power;
+    s.display = power ? displayText() : "   ";
+    s.bank = (char) ('A' + bank);
+    s.volume = volume; s.control = control;
+    s.cardIn = cardInserted;
+    s.inputActive = engine.isComputerInput() || mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording || source || monitor;
+    s.peak = now < peakUntil;
+    s.tapBeat = power && beatPhase < 0.15;
+
+    const int slot = slotOf (cur);
+    const auto& smp = samples[(size_t) slot];
+    const auto& c = cfg[(size_t) slot];
+    const bool recView = mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording || now < indOverrideUntil || smp == nullptr;
+    s.quality = (int) (recView ? recQuality : smp->quality);
+    s.stereo = recView ? recStereo : smp->isStereo();
+    s.gate = c.gate; s.loop = c.loop; s.reverse = c.reverse;
+
+    auto& L = s.lit;
+    L[FxPitch] = fx == Fx::Pitch; L[FxTime] = fx == Fx::Time; L[FxDelay] = fx == Fx::Delay;
+    L[FxFilter1] = fx == Fx::Filter1; L[FxFilter2] = fx == Fx::Filter2; L[FxRingMod] = fx == Fx::RingMod;
+    L[BtnHold] = hold; L[BtnSource] = source; L[SetPc] = engine.isComputerInput();
+    L[BtnRec] = mode == Mode::Recording || ((mode == Mode::RecStandby || mode == Mode::RecArmed) && blinkOn);
+    L[BtnDel] = mode == Mode::DelSel || (mode == Mode::Del && blinkOn);
+    L[BtnMark] = mode == Mode::Mark ? blinkOn : (smp != nullptr && c.markOn);
+    L[BtnRemain] = remainHeld;
+    for (int p = 0; p < 8; ++p)
+    {
+        const int sl = slotOf (p);
+        const bool has = samples[(size_t) sl] != nullptr;
+        s.padHas[(size_t) p] = has;
+        bool lit = engine.isPlaying (sl);
+        if (mode == Mode::RecStandby && ! has) lit = blinkOn;
+        if ((mode == Mode::RecArmed || mode == Mode::Recording) && recTarget == sl) lit = true;
+        if (mode == Mode::Del && has) lit = blinkOn;
+        if (mode == Mode::DelSel && delTarget == sl) lit = std::fmod (now, 250.0) < 125.0;
+        L[(size_t) (Pad1 + p)] = lit;
+    }
+    s.pressed = fs.pressed;
+
+    // ponovno crtanje samo kad se nešto promijenilo
+    const bool changed = s.power != fs.power || s.display != fs.display || s.lit != fs.lit || s.padHas != fs.padHas
+                      || s.bank != fs.bank || s.quality != fs.quality || s.stereo != fs.stereo || s.gate != fs.gate
+                      || s.loop != fs.loop || s.reverse != fs.reverse || s.volume != fs.volume || s.control != fs.control
+                      || s.peak != fs.peak || s.cardIn != fs.cardIn || s.inputActive != fs.inputActive || s.tapBeat != fs.tapBeat;
+    fs = s;
+    if (changed) { faceDirty = true; repaint(); }
+}
+
+// =========================================================================================
+// timer: snimanje, BPM treptanje, BPM strelice, spremanje
+void MainComponent::timerCallback()
+{
+    const double now = nowMs();
+    const double dt = (now - lastTick) / 1000.0;
+    lastTick = now;
+
+    if (power)
+    {
+        double bpm = curBpm();
+        if (fx == Fx::Time) bpm *= timeRatioFor (control);
+        beatPhase = std::fmod (beatPhase + dt * bpm / 60.0, 1.0);
+
+        if (engine.isRecording())
+        {
+            engine.drainRecording();
+            if (mode == Mode::Recording && engine.recordedSeconds() >= recLimit) stopRecording (false);
+        }
+        const float pk = engine.takePeak();
+        const bool watch = source || monitor || engine.isComputerInput() || mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording;
+        if (watch && pk >= 0.98f) peakUntil = now + 200;
+
+        // gate padovi zaustavljeni u jezgri (kraj sempla)
+        for (int s = 0; s < numSlots; ++s)
+            if (! engine.isPlaying (s)) latched[(size_t) s] = false;
+
+        if (arrowDir != 0 && now >= arrowNext)
+        {
+            setCurBpm (curBpm() + arrowDir);
+            arrowDelay = juce::jmax (40.0, arrowDelay * 0.8);
+            arrowNext = now + arrowDelay;
+        }
+    }
+
+    // stari semplovi se brišu tek kad ih jezgra više ne koristi
+    for (int i = graveyard.size(); --i >= 0;)
+        if (graveyard.getObjectPointerUnchecked (i)->getReferenceCount() == 1) graveyard.remove (i);
+
+    if (saveCountdown > 0 && --saveCountdown == 0) saveAll();
+    updateFace();
+}
+
+// =========================================================================================
+// reprodukcija
+bool MainComponent::startPad (int pad)
+{
+    const int s = slotOf (pad);
+    auto smp = samples[(size_t) s];
+    if (smp == nullptr) return false;
+    const auto& c = cfg[(size_t) s];
+    PlayOptions o;
+    if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { o.start = c.markStart; o.end = c.markEnd; }
+    o.loop = c.loop; o.reverse = c.reverse;
+    engine.setTimeRatio ((float) timeRatioFor (control));
+    engine.play (s, smp, o);
+    latched[(size_t) s] = hold;
+    held[(size_t) s] = true;
+    return true;
+}
+
+void MainComponent::stopSlot (int slot) { engine.stop (slot); latched[(size_t) slot] = false; }
+
+void MainComponent::padDown (int pad)
+{
+    if (! power) return;
+    const int s = slotOf (pad);
+    switch (mode)
+    {
+        case Mode::RecStandby:
+        case Mode::RecArmed:
+            if (samples[(size_t) s] != nullptr) { flash ("dEL"); return; }
+            recTarget = s; cur = pad; mode = Mode::RecArmed;
+            return;
+        case Mode::Recording: return;
+        case Mode::Del:
+        case Mode::DelSel:
+            if (samples[(size_t) s] == nullptr) return;
+            delTarget = s; cur = pad; mode = Mode::DelSel;
+            return;
+        default: break;
+    }
+    cur = pad;
+    saveSoon();
+    if (remainHeld) return; // CURRENT PAD: odabir pada bez zvuka
+    if (samples[(size_t) s] == nullptr) return;
+    const auto& c = cfg[(size_t) s];
+    if (engine.isPlaying (s))
+    {
+        if (! c.gate && c.loop) { stopSlot (s); return; }               // TRIGGER + LOOP: drugi pritisak zaustavlja
+        if (c.gate && latched[(size_t) s]) { stopSlot (s); return; }     // zadržani GATE pad
+    }
+    startPad (pad);
+}
+
+void MainComponent::padUp (int pad)
+{
+    const int s = slotOf (pad);
+    held[(size_t) s] = false;
+    if (! engine.isPlaying (s)) return;
+    if (cfg[(size_t) s].gate && ! latched[(size_t) s] && ! hold) stopSlot (s);
+}
+
+// =========================================================================================
+// sempliranje
+void MainComponent::applyInGain()
+{
+    // REC LEVEL: 0.25× … 4× (sredina = 1×)
+    engine.setInGain ((float) std::pow (4.0, control * 2.0 - 1.0));
+}
+
+void MainComponent::recButton()
+{
+    switch (mode)
+    {
+        case Mode::Normal:
+        case Mode::Mark:
+            mode = Mode::Normal;
+            if (remainSec() < 0.1) { flash ("FUL", 1200); return; }
+            if (! engine.isComputerInput() && deviceManager.getCurrentAudioDevice() != nullptr
+                && deviceManager.getCurrentAudioDevice()->getActiveInputChannels().countNumberOfSetBits() == 0)
+            {
+                flash ("no", 1500);
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "RK-717",
+                    juce::String (juce::CharPointer_UTF8 ("Nema aktivnog ulaza. U AUDIO POSTAVKAMA uključi ulazne kanale (MIC / LINE IN) ili uključi SNIMANJE S RAČUNALA.")));
+                return;
+            }
+            mode = Mode::RecStandby;
+            recTarget = -1;
+            engine.setMonitor (! engine.isComputerInput()); // kod snimanja s računala nema monitoringa (povratna veza)
+            applyInGain();
+            break;
+        case Mode::RecStandby: exitRec(); break;
+        case Mode::RecArmed:
+            recLimit = remainSec();
+            mode = Mode::Recording;
+            engine.startRecording();
+            break;
+        case Mode::Recording: stopRecording (false); break;
+        default: break;
+    }
+}
+
+void MainComponent::exitRec()
+{
+    mode = Mode::Normal;
+    recTarget = -1;
+    engine.setMonitor (monitor);
+}
+
+void MainComponent::stopRecording (bool discard)
+{
+    double sr = 44100;
+    auto buf = engine.stopRecording (sr);
+    const int target = recTarget;
+    exitRec();
+    if (discard || target < 0 || buf.getNumSamples() < (int) (sr * 0.05)) { flash ("---"); return; }
+    const int max = (int) (recLimit * sr);
+    if (buf.getNumSamples() > max) buf.setSize (2, max, true);
+    importAudio (target, buf, sr, "Sample " + slotName (target));
+    cur = target % padsPerBank;
+}
+
+bool MainComponent::importAudio (int slot, const juce::AudioBuffer<float>& buf, double sr, const juce::String& name)
+{
+    const bool card = isCardBank (slot / padsPerBank);
+    const bool stereo = recStereo && buf.getNumChannels() > 1;
+    double free = juce::jmax (0.0, capacitySec (card) - usedSec (card));
+    if (samples[(size_t) slot] != nullptr) free += samples[(size_t) slot]->cost();
+    const int maxLen = (int) (free * qualityFactor (recQuality) / (stereo ? 2.0 : 1.0) * sr);
+    if (maxLen < (int) (sr * 0.05)) { flash ("FUL", 1200); return false; }
+    juce::AudioBuffer<float> b (buf.getNumChannels(), juce::jmin (maxLen, buf.getNumSamples()));
+    for (int c = 0; c < b.getNumChannels(); ++c) b.copyFrom (c, 0, buf, c, 0, b.getNumSamples());
+    if (buf.getNumSamples() > maxLen) flash ("FUL", 900);
+    auto s = makeSample (b, sr, recQuality, stereo, name);
+    auto& c = cfg[(size_t) slot];
+    c.markStart = c.markEnd = -1; c.markOn = false;
+    c.bpm = guessBpm (s->length(), sr);
+    storeSample (slot, s);
+    return true;
+}
+
+void MainComponent::storeSample (int slot, SampleData::Ptr s)
+{
+    if (samples[(size_t) slot] != nullptr)
+    {
+        engine.removeSample (samples[(size_t) slot].get());
+        graveyard.add (samples[(size_t) slot]);
+    }
+    samples[(size_t) slot] = s;
+    if (! writeWav (samplesDir().getChildFile (slotName (slot) + ".wav"), s->buffer, s->sampleRate, 16)) flash ("Err", 1200);
+    saveSoon();
+}
+
+void MainComponent::removeSample (int slot)
+{
+    if (samples[(size_t) slot] == nullptr) return;
+    engine.removeSample (samples[(size_t) slot].get());
+    graveyard.add (samples[(size_t) slot]);
+    samples[(size_t) slot] = nullptr;
+    auto& c = cfg[(size_t) slot];
+    c.markStart = c.markEnd = -1; c.markOn = false; c.bpm = 0;
+    samplesDir().getChildFile (slotName (slot) + ".wav").deleteFile();
+    saveSoon();
+}
+
+// =========================================================================================
+// tipke
+void MainComponent::cancel()
+{
+    if (mode == Mode::Recording) { stopRecording (true); return; }
+    if (mode == Mode::RecStandby || mode == Mode::RecArmed) { exitRec(); return; }
+    if (mode != Mode::Normal) { mode = Mode::Normal; markTmp = -1; delTarget = -1; return; }
+    engine.stopAll(); // u normalnom načinu CANCEL zaustavlja sve padove
+    latched = {};
+}
+
+void MainComponent::delButton()
+{
+    if (mode == Mode::Normal)
+    {
+        bool any = false;
+        for (int p = 0; p < 8; ++p) any = any || samples[(size_t) slotOf (p)] != nullptr;
+        if (! any) { flash ("---"); return; }
+        mode = Mode::Del;
+    }
+    else if (mode == Mode::Del) mode = Mode::Normal;
+    else if (mode == Mode::DelSel)
+    {
+        const int s = delTarget;
+        mode = Mode::Normal; delTarget = -1;
+        if (s >= 0) { removeSample (s); flash ("dEL", 600); }
+    }
+}
+
+void MainComponent::markButton()
+{
+    const int s = slotOf (cur);
+    auto smp = samples[(size_t) s];
+    if (smp == nullptr) { flash ("---"); return; }
+    auto& c = cfg[(size_t) s];
+    if (mode == Mode::Mark)
+    {
+        // druga točka = END
+        int a = markTmp;
+        int b = engine.isPlaying (s) ? (int) std::round (engine.position (s)) : (c.reverse ? 0 : smp->length());
+        if (a > b) std::swap (a, b);
+        mode = Mode::Normal; markTmp = -1;
+        if (b - a < (int) (smp->sampleRate * 0.02)) { flash ("Err"); return; }
+        c.markStart = a; c.markEnd = b; c.markOn = true;
+        saveSoon();
+        return;
+    }
+    if (mode != Mode::Normal) return;
+    if (engine.isPlaying (s))
+    {
+        markTmp = (int) std::round (engine.position (s)); // prva točka = START (dok pad svira)
+        mode = Mode::Mark;
+    }
+    else if (c.markStart >= 0) { c.markOn = ! c.markOn; saveSoon(); }
+    else flash ("---");
+}
+
+void MainComponent::bankButton (bool card)
+{
+    if (mode != Mode::Normal && mode != Mode::RecStandby) return;
+    if (! card)
+    {
+        bank = isCardBank (bank) ? lastInt : (bank == 0 ? 1 : 0);
+        lastInt = bank;
+    }
+    else
+    {
+        if (! cardInserted) { flash ("no", 1000); openCardDialog(); return; }
+        bank = isCardBank (bank) ? (bank == 2 ? 3 : 2) : lastCard;
+        lastCard = bank;
+    }
+    if (mode == Mode::RecStandby && remainSec() < 0.1) flash ("FUL");
+    saveSoon();
+}
+
+void MainComponent::fxButton (Fx f)
+{
+    if (mode == Mode::Recording) return;
+    fx = fx == f ? Fx::None : f;
+    engine.setFx (fx);
+    engine.setControl (control);
+    engine.setTimeRatio ((float) timeRatioFor (control));
+}
+
+void MainComponent::modeButton (int m)
+{
+    const int s = slotOf (cur);
+    auto& c = cfg[(size_t) s];
+    switch (m)
+    {
+        case 0: recQuality = (Quality) (((int) recQuality + 1) % 4); indOverrideUntil = nowMs() + 1500; break;
+        case 1: recStereo = ! recStereo; indOverrideUntil = nowMs() + 1500; break;
+        case 2: c.gate = ! c.gate; if (! c.gate && engine.isPlaying (s)) latched[(size_t) s] = true; break;
+        case 3: c.loop = ! c.loop; if (engine.isPlaying (s)) engine.setLoop (s, c.loop); break;
+        case 4: c.reverse = ! c.reverse; break;
+        default: break;
+    }
+    saveSoon();
+}
+
+void MainComponent::holdButton()
+{
+    hold = ! hold;
+    if (hold)
+    {
+        for (int s = 0; s < numSlots; ++s) if (engine.isPlaying (s)) latched[(size_t) s] = true;
+    }
+    else
+    {
+        // otpuštanje: zaustavi GATE padove koji se više ne drže
+        for (int s = 0; s < numSlots; ++s)
+        {
+            if (! engine.isPlaying (s)) continue;
+            if (cfg[(size_t) s].gate && ! held[(size_t) s]) stopSlot (s);
+            else latched[(size_t) s] = false;
+        }
+    }
+}
+
+void MainComponent::sourceButton()
+{
+    source = ! source;
+    engine.setSource (source);
+}
+
+void MainComponent::pcButton()
+{
+    if (mode == Mode::Recording) return;
+    if (! engine.isComputerInput())
+    {
+        if (! engine.setComputerInput (true))
+        {
+            flash ("Err", 1500);
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "RK-717",
+                juce::String (juce::CharPointer_UTF8 ("Snimanje s računala nije moguće: ")) + engine.getComputerInputError());
+            return;
+        }
+        flash ("PC", 900);
+        if (mode == Mode::RecStandby || mode == Mode::RecArmed) engine.setMonitor (false);
+    }
+    else
+    {
+        engine.setComputerInput (false);
+        flash ("In", 900);
+        if (mode == Mode::RecStandby || mode == Mode::RecArmed) engine.setMonitor (true);
+    }
+}
+
+void MainComponent::tap()
+{
+    const double t = nowMs();
+    taps.removeIf ([t] (double x) { return t - x > 2500; });
+    taps.add (t);
+    beatPhase = 0;
+    if (taps.size() >= 2)
+    {
+        double sum = 0; int n = 0;
+        for (int i = juce::jmax (1, taps.size() - 4); i < taps.size(); ++i) { sum += taps[i] - taps[i - 1]; ++n; }
+        setCurBpm (60000.0 / (sum / n));
+    }
+}
+
+void MainComponent::setControl (float v)
+{
+    control = juce::jlimit (0.0f, 1.0f, v);
+    engine.setControl (control);
+    engine.setTimeRatio ((float) timeRatioFor (control));
+    applyInGain();
+    ctlShowUntil = nowMs() + 1000;
+    saveSoon();
+}
+
+// =========================================================================================
+// miš
+void MainComponent::press (Ctl c, const juce::MouseEvent* e)
+{
+    if (c == PowerSwitch) { if (power) powerOff(); else powerOn(); return; }
+    if (c == SetAudio) { showAudioSettings (deviceManager, [this] { saveSoon(); }); return; }
+    if (c == SetMidi)  { showMidiSettings (*this); return; }
+    if (c == SetHelp)  { showHelp(); return; }
+    if (c == MemCard)  { openCardDialog(); return; }
+    if (c == Mic)      { showAudioSettings (deviceManager, [this] { saveSoon(); }); return; }
+    if (! power) { powerOn(); return; }
+
+    if (c >= Pad1 && c <= Pad8)
+    {
+        if (e != nullptr && e->mods.isPopupMenu()) { showPadMenu (c - Pad1); return; }
+        padDown (c - Pad1);
+        return;
+    }
+    switch (c)
+    {
+        case FxPitch: fxButton (Fx::Pitch); break;   case FxTime: fxButton (Fx::Time); break;
+        case FxDelay: fxButton (Fx::Delay); break;   case FxFilter1: fxButton (Fx::Filter1); break;
+        case FxFilter2: fxButton (Fx::Filter2); break; case FxRingMod: fxButton (Fx::RingMod); break;
+        case ArrowDown: case ArrowUp:
+            arrowDir = c == ArrowUp ? 1 : -1;
+            setCurBpm (curBpm() + arrowDir * (e != nullptr && e->mods.isShiftDown() ? 0.1 : 1.0));
+            if (e != nullptr && e->mods.isShiftDown()) arrowDir = 0;
+            arrowDelay = 400; arrowNext = nowMs() + arrowDelay;
+            break;
+        case Tap: tap(); break;
+        case Mode1: case Mode2: case Mode3: case Mode4: case Mode5: modeButton (c - Mode1); break;
+        case BtnDel: delButton(); break;
+        case BtnRec: recButton(); break;
+        case BtnMark: markButton(); break;
+        case BtnCancel: cancel(); break;
+        case BtnRemain: remainHeld = true; break;
+        case BtnAB: bankButton (false); break;
+        case BtnCD: bankButton (true); break;
+        case BtnHold: holdButton(); break;
+        case BtnSource: sourceButton(); break;
+        case SetPc: pcButton(); break;
+        default: break;
+    }
+}
+
+void MainComponent::release (Ctl c)
+{
+    if (c >= Pad1 && c <= Pad8) padUp (c - Pad1);
+    if (c == BtnRemain) remainHeld = false;
+    if (c == ArrowUp || c == ArrowDown) arrowDir = 0;
+}
+
+void MainComponent::mouseDown (const juce::MouseEvent& e)
+{
+    const auto p = toFace (e.position);
+    const Ctl c = face.hitTest (p);
+    dragCtl = c;
+    if (c == KnobVolume || c == KnobControl)
+    {
+        dragStartValue = c == KnobVolume ? volume : control;
+        dragStartY = e.getPosition().y;
+        return;
+    }
+    if (c != CtlNone) { fs.pressed[(size_t) c] = true; faceDirty = true; repaint(); }
+    press (c, &e);
+}
+
+void MainComponent::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragCtl != KnobVolume && dragCtl != KnobControl) return;
+    const float sens = e.mods.isShiftDown() ? 600.0f : 160.0f;
+    const float v = juce::jlimit (0.0f, 1.0f, dragStartValue + (dragStartY - e.getPosition().y) / (sens * proj().K));
+    if (dragCtl == KnobVolume) { volume = v; engine.setVolume (v * v * 1.4f); saveSoon(); }
+    else setControl (v);
+}
+
+void MainComponent::mouseUp (const juce::MouseEvent&)
+{
+    if (dragCtl != CtlNone && dragCtl != KnobVolume && dragCtl != KnobControl)
+    {
+        fs.pressed[(size_t) dragCtl] = false; faceDirty = true; repaint();
+        release (dragCtl);
+    }
+    dragCtl = CtlNone;
+}
+
+void MainComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    const Ctl c = face.hitTest (toFace (e.position));
+    const float d = (w.deltaY > 0 ? 1.0f : -1.0f) * 0.02f;
+    if (c == KnobVolume) { volume = juce::jlimit (0.0f, 1.0f, volume + d); engine.setVolume (volume * volume * 1.4f); saveSoon(); }
+    else if (c == KnobControl) setControl (control + d);
+}
+
+void MainComponent::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (face.hitTest (toFace (e.position)) == KnobControl) setControl (0.5f);
+}
+
+// =========================================================================================
+// tipkovnica
+static const int padKeys[8] { '1', '2', '3', '4', '5', '6', '7', '8' };
+
+bool MainComponent::keyStateChanged (bool)
+{
+    bool used = false;
+    for (int p = 0; p < 8; ++p)
+    {
+        const bool down = juce::KeyPress::isKeyCurrentlyDown (padKeys[p]);
+        if (down != keyPadDown[(size_t) p])
+        {
+            keyPadDown[(size_t) p] = down;
+            fs.pressed[(size_t) (Pad1 + p)] = down;
+            if (down) { if (! power) powerOn(); else padDown (p); } else padUp (p);
+            used = true;
+        }
+    }
+    const bool q = juce::KeyPress::isKeyCurrentlyDown ('Q');
+    if (q != remainHeld && (q || remainHeld)) { remainHeld = q; used = true; }
+    return used;
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& k)
+{
+    const int code = k.getKeyCode();
+    for (int p = 0; p < 8; ++p) if (code == padKeys[p]) return true;
+    if (! power) { if (k == juce::KeyPress::spaceKey || k == juce::KeyPress::returnKey) powerOn(); return true; }
+    if (k == juce::KeyPress::F1Key) fxButton (Fx::Pitch);
+    else if (k == juce::KeyPress::F2Key) fxButton (Fx::Time);
+    else if (k == juce::KeyPress::F3Key) fxButton (Fx::Delay);
+    else if (k == juce::KeyPress::F4Key) fxButton (Fx::Filter1);
+    else if (k == juce::KeyPress::F5Key) fxButton (Fx::Filter2);
+    else if (k == juce::KeyPress::F6Key) fxButton (Fx::RingMod);
+    else if (k == juce::KeyPress::escapeKey) cancel();
+    else if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) delButton();
+    else if (k == juce::KeyPress::upKey) setCurBpm (curBpm() + (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
+    else if (k == juce::KeyPress::downKey) setCurBpm (curBpm() - (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
+    else if (k == juce::KeyPress::tabKey) bankButton (k.getModifiers().isShiftDown());
+    else
+    {
+        switch (juce::CharacterFunctions::toUpperCase (k.getTextCharacter()))
+        {
+            case 'H': holdButton(); break;
+            case 'S': sourceButton(); break;
+            case 'T': tap(); break;
+            case 'R': recButton(); break;
+            case 'M': markButton(); break;
+            case 'P': pcButton(); break;
+            case '?': showHelp(); break;
+            case 'Q': break;
+            default: return false;
+        }
+    }
+    return true;
+}
+
+// =========================================================================================
+// MIDI IN
+void MainComponent::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)
+{
+    if (midiChannel > 0 && m.getChannel() != midiChannel) return;
+    if (! m.isNoteOnOrOff()) return;
+    const int p = m.getNoteNumber() - midiBase;
+    if (p < 0 || p > 7) return;
+    const bool on = m.isNoteOn();
+    juce::Component::SafePointer<MainComponent> self (this);
+    juce::MessageManager::callAsync ([self, p, on]
+    {
+        if (self == nullptr) return;
+        self->fs.pressed[(size_t) (Pad1 + p)] = on;
+        if (on) self->padDown (p); else self->padUp (p);
+    });
+}
+
+// =========================================================================================
+// datoteke i kartica
+void MainComponent::filesDropped (const juce::StringArray& files, int x, int y)
+{
+    const Ctl c = face.hitTest (toFace ({ (float) x, (float) y }));
+    if (c >= Pad1 && c <= Pad8 && files.size() > 0) loadFileToPad (c - Pad1, juce::File (files[0]));
+}
+
+void MainComponent::loadFileToPad (int pad, const juce::File& f)
+{
+    if (! power) powerOn();
+    const int s = slotOf (pad);
+    auto doLoad = [this, s, pad, f]
+    {
+        juce::AudioBuffer<float> buf; double sr = 44100; juce::String err;
+        flash ("Lod", 5000); updateFace();
+        if (! readAudio (f, buf, sr, err)) { flash ("Err", 1200); juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "RK-717", f.getFileName() + ": " + err); return; }
+        engine.stop (s);
+        if (importAudio (s, buf, sr, f.getFileNameWithoutExtension())) { cur = pad; flash ("Lod", 400); }
+    };
+    if (samples[(size_t) s] != nullptr)
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+            "Pad " + juce::String (pad + 1) + " (banka " + juce::String::charToString ((juce::juce_wchar) ('A' + bank)) + juce::String (juce::CharPointer_UTF8 (") već ima sempl. Zamijeniti?")),
+            "Zamijeni", "Odustani", nullptr,
+            juce::ModalCallbackFunction::create ([doLoad] (int r) { if (r == 1) doLoad(); }));
+    }
+    else doLoad();
+}
+
+void MainComponent::exportPad (int slot)
+{
+    auto smp = samples[(size_t) slot];
+    if (smp == nullptr) return;
+    chooser = std::make_unique<juce::FileChooser> ("Izvezi WAV", dataDir().getChildFile ("RK717_" + slotName (slot) + ".wav"), "*.wav");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this, smp] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f != juce::File()) writeWav (f.withFileExtension ("wav"), smp->buffer, smp->sampleRate, 16);
+        });
+}
+
+void MainComponent::showPadMenu (int pad)
+{
+    const int s = slotOf (pad);
+    juce::PopupMenu m;
+    m.addSectionHeader ("Banka " + juce::String::charToString ((juce::juce_wchar) ('A' + bank)) + " - Pad " + juce::String (pad + 1)
+                        + (samples[(size_t) s] != nullptr ? " (" + samples[(size_t) s]->name + ")" : juce::String()));
+    m.addItem (1, juce::String (juce::CharPointer_UTF8 ("Učitaj audio datoteku…")));
+    m.addItem (2, juce::String (juce::CharPointer_UTF8 ("Izvezi WAV…")), samples[(size_t) s] != nullptr);
+    m.addItem (3, juce::String (juce::CharPointer_UTF8 ("Obriši")), samples[(size_t) s] != nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options(), [this, pad, s] (int r)
+    {
+        if (r == 1)
+        {
+            chooser = std::make_unique<juce::FileChooser> (juce::String (juce::CharPointer_UTF8 ("Učitaj audio datoteku")), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this, pad] (const juce::FileChooser& fc) { if (fc.getResult() != juce::File()) loadFileToPad (pad, fc.getResult()); });
+        }
+        else if (r == 2) exportPad (s);
+        else if (r == 3) { engine.stop (s); removeSample (s); }
+    });
+}
+
+void MainComponent::openCardDialog()
+{
+    showCardDialog (cardInserted, cardMB, usedSec (true), capacitySec (true), [this] (int action, int mb)
+    {
+        switch (action)
+        {
+            case 1: insertNewCard (mb); break;
+            case 2: saveCardToFile(); break;
+            case 3: loadCardFromFile(); break;
+            case 4:
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+                    juce::String (juce::CharPointer_UTF8 ("Izvaditi karticu? Semplovi s banaka C i D bit će uklonjeni (prije ih spremi u datoteku).")),
+                    "Izvadi", "Odustani", nullptr,
+                    juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) ejectCard(); }));
+                break;
+            default: break;
+        }
+    });
+}
+
+void MainComponent::insertNewCard (int mb)
+{
+    cardInserted = true; cardMB = mb;
+    flash ("Crd");
+    saveSoon();
+}
+
+void MainComponent::ejectCard()
+{
+    for (int s = 2 * padsPerBank; s < numSlots; ++s) { engine.stop (s); removeSample (s); cfg[(size_t) s] = {}; }
+    cardInserted = false;
+    if (isCardBank (bank)) bank = lastInt;
+    saveSoon();
+}
+
+void MainComponent::saveCardToFile()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Spremi karticu", dataDir().getChildFile ("kartica.rkcard"), "*.rkcard");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+        [this] (const juce::FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (f == juce::File()) return;
+            f = f.withFileExtension ("rkcard");
+            juce::ZipFile::Builder zb;
+            juce::XmlElement xml ("RKCARD");
+            xml.setAttribute ("capacityMB", cardMB);
+            for (int s = 2 * padsPerBank; s < numSlots; ++s)
+            {
+                if (samples[(size_t) s] == nullptr) continue;
+                const auto wav = samplesDir().getChildFile (slotName (s) + ".wav");
+                zb.addFile (wav, 9, slotName (s) + ".wav");
+                auto* e = xml.createNewChildElement ("PAD");
+                const auto& c = cfg[(size_t) s];
+                e->setAttribute ("slot", slotName (s));
+                e->setAttribute ("quality", (int) samples[(size_t) s]->quality);
+                e->setAttribute ("name", samples[(size_t) s]->name);
+                e->setAttribute ("gate", c.gate); e->setAttribute ("loop", c.loop); e->setAttribute ("reverse", c.reverse);
+                e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
+                e->setAttribute ("bpm", c.bpm);
+            }
+            juce::MemoryOutputStream mo;
+            xml.writeTo (mo);
+            zb.addEntry (new juce::MemoryInputStream (mo.getMemoryBlock(), true), 9, "card.xml", juce::Time::getCurrentTime());
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            double progress = 0;
+            if (os.openedOk() && zb.writeToStream (os, &progress)) flash ("SAv", 800);
+            else flash ("Err", 1200);
+        });
+}
+
+void MainComponent::loadCardFromFile()
+{
+    chooser = std::make_unique<juce::FileChooser> (juce::String (juce::CharPointer_UTF8 ("Učitaj karticu")), dataDir(), "*.rkcard");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f == juce::File()) return;
+            juce::ZipFile zip (f);
+            const auto* idx = zip.getEntry ("card.xml");
+            if (idx == nullptr) { flash ("Err", 1200); return; }
+            std::unique_ptr<juce::InputStream> in (zip.createStreamForEntry (*idx));
+            auto xml = juce::XmlDocument::parse (in->readEntireStreamAsString());
+            if (xml == nullptr || ! xml->hasTagName ("RKCARD")) { flash ("Err", 1200); return; }
+            ejectCard();
+            cardInserted = true;
+            cardMB = xml->getIntAttribute ("capacityMB", 64);
+            auto tmp = juce::File::createTempFile (".wav");
+            for (auto* e : xml->getChildWithTagNameIterator ("PAD"))
+            {
+                const auto name = e->getStringAttribute ("slot");
+                const int s = (name[0] - 'A') * padsPerBank + name.substring (1).getIntValue() - 1;
+                if (s < 2 * padsPerBank || s >= numSlots) continue;
+                const auto* ze = zip.getEntry (name + ".wav");
+                if (ze == nullptr) continue;
+                {
+                    std::unique_ptr<juce::InputStream> ws (zip.createStreamForEntry (*ze));
+                    tmp.deleteFile();
+                    juce::FileOutputStream fo (tmp);
+                    fo.writeFromInputStream (*ws, -1);
+                }
+                juce::AudioBuffer<float> buf; double sr; juce::String err;
+                if (! readAudio (tmp, buf, sr, err)) continue;
+                SampleData::Ptr smp = new SampleData();
+                smp->buffer = std::move (buf); smp->sampleRate = sr;
+                smp->quality = (Quality) juce::jlimit (0, 3, e->getIntAttribute ("quality"));
+                smp->name = e->getStringAttribute ("name");
+                auto& c = cfg[(size_t) s];
+                c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
+                c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
+                c.bpm = e->getDoubleAttribute ("bpm");
+                storeSample (s, smp);
+            }
+            tmp.deleteFile();
+            flash ("Crd");
+            saveSoon();
+        });
+}
+
+// =========================================================================================
+// pohrana postavki
+juce::File MainComponent::settingsFile() const { return dataDir().getChildFile ("settings.xml"); }
+
+void MainComponent::saveAll()
+{
+    juce::XmlElement xml ("RK717");
+    xml.setAttribute ("bank", bank); xml.setAttribute ("lastInt", lastInt); xml.setAttribute ("lastCard", lastCard);
+    xml.setAttribute ("cur", cur); xml.setAttribute ("quality", (int) recQuality); xml.setAttribute ("stereo", recStereo);
+    xml.setAttribute ("volume", volume); xml.setAttribute ("control", control);
+    xml.setAttribute ("cardInserted", cardInserted); xml.setAttribute ("cardMB", cardMB);
+    xml.setAttribute ("bpm", bpmGlobal); xml.setAttribute ("monitor", monitor);
+    xml.setAttribute ("midiBase", midiBase); xml.setAttribute ("midiChannel", midiChannel);
+    juce::StringArray midiOn;
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+        if (deviceManager.isMidiInputDeviceEnabled (d.identifier)) midiOn.add (d.identifier);
+    xml.setAttribute ("midiInputs", midiOn.joinIntoString ("|"));
+    for (int s = 0; s < numSlots; ++s)
+    {
+        auto* e = xml.createNewChildElement ("PAD");
+        const auto& c = cfg[(size_t) s];
+        e->setAttribute ("slot", slotName (s));
+        e->setAttribute ("gate", c.gate); e->setAttribute ("loop", c.loop); e->setAttribute ("reverse", c.reverse);
+        e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
+        e->setAttribute ("bpm", c.bpm);
+        if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
+    }
+    if (auto st = deviceManager.createStateXml()) xml.addChildElement (st.release());
+    xml.writeTo (settingsFile());
+}
+
+void MainComponent::loadAll()
+{
+    auto xml = juce::XmlDocument::parse (settingsFile());
+    juce::StringArray midiOn;
+    if (xml != nullptr)
+    {
+        bank = juce::jlimit (0, 3, xml->getIntAttribute ("bank")); lastInt = xml->getIntAttribute ("lastInt", 0); lastCard = xml->getIntAttribute ("lastCard", 2);
+        cur = juce::jlimit (0, 7, xml->getIntAttribute ("cur")); recQuality = (Quality) juce::jlimit (0, 3, xml->getIntAttribute ("quality"));
+        recStereo = xml->getBoolAttribute ("stereo", true);
+        volume = (float) xml->getDoubleAttribute ("volume", 0.7); control = (float) xml->getDoubleAttribute ("control", 0.5);
+        cardInserted = xml->getBoolAttribute ("cardInserted"); cardMB = xml->getIntAttribute ("cardMB", 64);
+        bpmGlobal = xml->getDoubleAttribute ("bpm", 120); monitor = xml->getBoolAttribute ("monitor");
+        midiBase = xml->getIntAttribute ("midiBase", 60); midiChannel = xml->getIntAttribute ("midiChannel", 0);
+        midiOn = juce::StringArray::fromTokens (xml->getStringAttribute ("midiInputs"), "|", "");
+        for (auto* e : xml->getChildWithTagNameIterator ("PAD"))
+        {
+            const auto name = e->getStringAttribute ("slot");
+            const int s = (name[0] - 'A') * padsPerBank + name.substring (1).getIntValue() - 1;
+            if (s < 0 || s >= numSlots) continue;
+            auto& c = cfg[(size_t) s];
+            c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
+            c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
+            c.bpm = e->getDoubleAttribute ("bpm");
+            const auto wav = samplesDir().getChildFile (name + ".wav");
+            if (wav.existsAsFile() && e->hasAttribute ("quality"))
+            {
+                juce::AudioBuffer<float> buf; double sr; juce::String err;
+                if (readAudio (wav, buf, sr, err))
+                {
+                    SampleData::Ptr smp = new SampleData();
+                    smp->buffer = std::move (buf); smp->sampleRate = sr;
+                    smp->quality = (Quality) juce::jlimit (0, 3, e->getIntAttribute ("quality"));
+                    smp->name = e->getStringAttribute ("name");
+                    samples[(size_t) s] = smp;
+                }
+            }
+        }
+    }
+    if (isCardBank (bank) && ! cardInserted) bank = 0;
+    // MIDI ulazi: zapamćeni, a prvi put svi dostupni
+    for (const auto& d : juce::MidiInput::getAvailableDevices())
+        deviceManager.setMidiInputDeviceEnabled (d.identifier, xml == nullptr || midiOn.contains (d.identifier));
+}
+
+// =========================================================================================
+// perspektiva: uređaj nagnut unatrag oko donjeg ruba (kamera iznad gornjeg ruba)
+static float sinT() { return std::sin (juce::degreesToRadians (tiltDeg)); }
+static float cosT() { return std::cos (juce::degreesToRadians (tiltDeg)); }
+
+MainComponent::Projection MainComponent::proj() const
+{
+    Projection p;
+    const float projTop = (Face::H - Face::H * cosT()) * camDist / (camDist + Face::H * sinT());
+    const float totalH = Face::H - projTop + edgeH;
+    p.K = juce::jmin ((float) getWidth() / (Face::W * 1.1f), (float) getHeight() / (totalH * 1.08f));
+    p.offX = ((float) getWidth() - Face::W * p.K) * 0.5f;
+    p.offY = ((float) getHeight() - totalH * p.K) * 0.5f - projTop * p.K;
+    return p;
+}
+
+juce::Point<float> MainComponent::toFace (juce::Point<float> sp) const
+{
+    const auto p = proj();
+    const float X = (sp.x - p.offX) / p.K, Y = (sp.y - p.offY) / p.K;
+    const float t = camDist * (Face::H - Y) / (Y * sinT() + camDist * cosT());
+    const float s = camDist / (camDist + t * sinT());
+    return { Face::W * 0.5f + (X - Face::W * 0.5f) / s, Face::H - t };
+}
+
+juce::Point<float> MainComponent::toScreen (juce::Point<float> fp) const
+{
+    const auto p = proj();
+    const float t = Face::H - fp.y;
+    const float s = camDist / (camDist + t * sinT());
+    const float X = Face::W * 0.5f + (fp.x - Face::W * 0.5f) * s;
+    const float Y = (Face::H - t * cosT()) * s;
+    return { p.offX + X * p.K, p.offY + Y * p.K };
+}
+
+void MainComponent::resized()
+{
+    tableImage = {};
+    faceDirty = true;
+}
+
+void MainComponent::renderTable()
+{
+    const int w = juce::jmax (1, getWidth()), h = juce::jmax (1, getHeight());
+    tableImage = juce::Image (juce::Image::RGB, w, h, false);
+    juce::Graphics g (tableImage);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff5b3a22), 0, 0, juce::Colour (0xff5c3a20), 0, (float) h, false));
+    g.fillAll();
+    // daske i godovi drva
+    juce::Random rnd (17);
+    for (int x = 0; x < w; x += 2)
+    {
+        const float band = 0.5f + 0.5f * std::sin (x * 0.021f + std::sin (x * 0.0047f) * 3.0f);
+        g.setColour (juce::Colour (0xff8a5a32).withAlpha (0.10f + 0.18f * band));
+        g.fillRect ((float) x, 0.0f, 2.0f, (float) h);
+    }
+    for (int i = 0; i < w / 3; ++i)
+    {
+        const float x = rnd.nextFloat() * w;
+        g.setColour (juce::Colour (0xff2a160a).withAlpha (0.05f + rnd.nextFloat() * 0.12f));
+        g.drawLine (x, 0, x + (rnd.nextFloat() - 0.5f) * 20, (float) h, 0.6f + rnd.nextFloat());
+    }
+    // svjetlo odozgo i tama pri dnu
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0x38ffdca0), w * 0.5f, h * 0.38f, juce::Colour (0x00ffdca0), w * 0.5f, h * 0.38f + h * 0.6f, true));
+    g.fillAll();
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0x00000000), 0, h * 0.5f, juce::Colour (0x90000000), 0, (float) h, false));
+    g.fillAll();
+
+    const auto p = proj();
+    // sjena uređaja na stolu
+    {
+        juce::Path sh;
+        const auto tl = toScreen ({ 0, 0 }), tr = toScreen ({ Face::W, 0 });
+        const auto bl = toScreen ({ 0, Face::H }), br = toScreen ({ Face::W, Face::H });
+        sh.startNewSubPath (tl.translated (-6 * p.K, 8 * p.K)); sh.lineTo (tr.translated (6 * p.K, 8 * p.K));
+        sh.lineTo (br.translated (14 * p.K, (edgeH + 18) * p.K)); sh.lineTo (bl.translated (-14 * p.K, (edgeH + 18) * p.K));
+        sh.closeSubPath();
+        juce::DropShadow (juce::Colour (0xb0000000), juce::roundToInt (26 * p.K), { 0, 0 }).drawForPath (g, sh);
+    }
+    // prednji rub kućišta (debljina)
+    {
+        const auto bl = toScreen ({ 6, Face::H }), br = toScreen ({ Face::W - 6, Face::H });
+        juce::Rectangle<float> edge (bl.x, bl.y - 8 * p.K, br.x - bl.x, (edgeH + 8) * p.K);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2c2d30), 0, edge.getY(), juce::Colour (0xff111113), 0, edge.getBottom(), false));
+        g.fillRoundedRectangle (edge, 12 * p.K);
+        g.setColour (juce::Colour (0x18ffffff));
+        g.drawLine (edge.getX() + 10 * p.K, edge.getY() + 8 * p.K + 1, edge.getRight() - 10 * p.K, edge.getY() + 8 * p.K + 1, 1.0f);
+    }
+}
+
+// ploča se preslikava u perspektivu piksel po piksel (bilinearno), u sliku veličine prozora
+void MainComponent::warpFace()
+{
+    const auto p = proj();
+    const int w = juce::jmax (1, getWidth()), h = juce::jmax (1, getHeight());
+    if (! warpedImage.isValid() || warpedImage.getWidth() != w || warpedImage.getHeight() != h)
+        warpedImage = juce::Image (juce::Image::ARGB, w, h, true);
+    else warpedImage.clear (warpedImage.getBounds());
+
+    const juce::Image::BitmapData src (faceImage, juce::Image::BitmapData::readOnly);
+    juce::Image::BitmapData dst (warpedImage, juce::Image::BitmapData::writeOnly);
+    const int iw = src.width, ih = src.height;
+    const float S = faceImageScale;
+    const int y0 = juce::jmax (0, (int) std::floor (toScreen ({ 0, 0 }).y)), y1 = juce::jmin (h, (int) std::ceil (toScreen ({ 0, Face::H }).y) + 1);
+
+    for (int y = y0; y < y1; ++y)
+    {
+        const auto fp = toFace ({ 0.0f, (float) y + 0.5f });
+        const float v = fp.y;
+        if (v < 0 || v >= Face::H) continue;
+        const float t = Face::H - v;
+        const float s = camDist / (camDist + t * sinT());
+        const float rowX = p.offX + Face::W * 0.5f * (1.0f - s) * p.K;
+        const float rowW = Face::W * s * p.K;
+        const float sy = v * S - 0.5f;
+        const int syi = juce::jlimit (0, ih - 2, (int) std::floor (sy));
+        const float fy = juce::jlimit (0.0f, 1.0f, sy - (float) syi);
+        const auto* r0 = reinterpret_cast<const juce::PixelARGB*> (src.getLinePointer (syi));
+        const auto* r1 = reinterpret_cast<const juce::PixelARGB*> (src.getLinePointer (syi + 1));
+        auto* out = reinterpret_cast<juce::PixelARGB*> (dst.getLinePointer (y));
+        const int xa = juce::jmax (0, (int) std::floor (rowX)), xb = juce::jmin (w, (int) std::ceil (rowX + rowW));
+        const float scaleX = (float) iw / rowW;
+        const int fyi = (int) (fy * 256.0f);
+        for (int x = xa; x < xb; ++x)
+        {
+            const float sx = ((float) x + 0.5f - rowX) * scaleX - 0.5f;
+            if (sx < -0.5f || sx > (float) iw - 0.5f) continue;
+            const int sxi = juce::jlimit (0, iw - 2, (int) std::floor (sx));
+            const int fxi = (int) (juce::jlimit (0.0f, 1.0f, sx - (float) sxi) * 256.0f);
+            juce::uint32 acc[4] {};
+            const juce::PixelARGB* q[4] { r0 + sxi, r0 + sxi + 1, r1 + sxi, r1 + sxi + 1 };
+            const int wts[4] { (256 - fxi) * (256 - fyi), fxi * (256 - fyi), (256 - fxi) * fyi, fxi * fyi };
+            for (int k = 0; k < 4; ++k)
+            {
+                acc[0] += (juce::uint32) (q[k]->getAlpha() * wts[k]); acc[1] += (juce::uint32) (q[k]->getRed() * wts[k]);
+                acc[2] += (juce::uint32) (q[k]->getGreen() * wts[k]); acc[3] += (juce::uint32) (q[k]->getBlue() * wts[k]);
+            }
+            out[x].setARGB ((juce::uint8) (acc[0] >> 16), (juce::uint8) (acc[1] >> 16), (juce::uint8) (acc[2] >> 16), (juce::uint8) (acc[3] >> 16));
+        }
+    }
+}
+
+void MainComponent::paint (juce::Graphics& g)
+{
+    const float physScale = (float) g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto p = proj();
+    const float S = p.K * juce::jmax (1.0f, physScale) * 1.5f;
+
+    if (faceDirty || ! faceImage.isValid() || std::abs (S - faceImageScale) > 0.001f || ! warpedImage.isValid())
+    {
+        const int iw = juce::roundToInt (Face::W * S), ih = juce::roundToInt (Face::H * S);
+        if (! faceImage.isValid() || faceImage.getWidth() != iw || faceImage.getHeight() != ih)
+            faceImage = juce::Image (juce::Image::ARGB, iw, ih, true);
+        else faceImage.clear (faceImage.getBounds());
+        {
+            juce::Graphics fg (faceImage);
+            fg.addTransform (juce::AffineTransform::scale (S));
+            face.setRenderScale (S);
+            face.paint (fg, fs);
+        }
+        faceImageScale = S;
+        warpFace();
+        faceDirty = false;
+    }
+    if (! tableImage.isValid() || tableImage.getWidth() != getWidth() || tableImage.getHeight() != getHeight()) renderTable();
+    g.drawImageAt (tableImage, 0, 0);
+    g.drawImageAt (warpedImage, 0, 0);
+}
+} // namespace rk
