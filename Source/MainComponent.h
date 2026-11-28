@@ -170,7 +170,7 @@ private:
     Engine engine;
     Face face;
     FaceState fs, lastFs;
-    juce::Image faceImage, tableImage, warpedImage;
+    juce::Image faceImage, tableImage;   // tableImage = pozadina: zid, ormarić, sjene
 
     // ---- televizor i sekvencer ----
     Tv tv;
@@ -198,7 +198,6 @@ private:
     void tvOsdShow (const juce::String& t, float level = -1);
     void syncSeqSlots();
     void seqTogglePlay();
-    void warpFace();
     float faceImageScale = 0;
     bool faceDirty = true;
 

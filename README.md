@@ -12,7 +12,7 @@ GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo i
 
 ## FILE izbornik i projekti
 
-Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project… (`Ctrl+O`), Open Recent, Save Project (`Ctrl+S`), Save Project As… (`Ctrl+Shift+S`), **Export Song (MP3 / WAV)…**, **Audio / ASIO Settings…**, **MIDI Settings…** i Quit (`Ctrl+Q`).
+Gore lijevo na zidu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project… (`Ctrl+O`), Open Recent, Save Project (`Ctrl+S`), Save Project As… (`Ctrl+Shift+S`), **Export Song (MP3 / WAV)…**, **Audio / ASIO Settings…**, **MIDI Settings…** i Quit (`Ctrl+Q`).
 - **Export Song**: cijela pjesma ili trenutni pattern u **WAV** (16 / 24 / 32-bit float, 44.1–96 kHz) ili **MP3** (128–320 kbps, 44.1 / 48 kHz, Windowsov ugrađeni enkoder), stereo ili mono, 1–8 ponavljanja, rep na kraju (0–8 s), normalizacija, naslov i izvođač (MP3). Izvoz ide u `Dokumenti\RK-717\Export`.
 - **Audio / ASIO Settings**: vrsta drivera (**ASIO** — ASIO4ALL, FlexASIO, driveri zvučnih kartica — Windows Audio ili DirectSound), izlaz, ulaz (MIC / LINE IN), frekvencija uzorkovanja, latencija.
 - **MIDI Settings**: MIDI kontroleri, MIDI kanal (ili svi) i nota za PAD 1.
@@ -22,7 +22,7 @@ Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project�
 
 ## Televizor i step sekvencer
 
-Desno na stolu stoji stari CRT televizor **RK-TV**:
+Sampler i ekran televizora **RK-TV** ugrađeni su u sivi metalni ormarić na zidu od cigli: gore je ekran, dolje u sredini sampler. Na ekranu:
 - **CH ▼ ▲ / MENU** prebacuje kanal: **CH 01 WAVE** (valni oblik trenutnog pada s MARK točkama i pozicijom reprodukcije) ili **CH 02 SEQ** (step sekvencer).
 - **VOL – +** mijenja ukupnu glasnoću svih padova (traka MASTER VOL na ekranu), **POWER / STAND BY** pali i gasi ekran.
 

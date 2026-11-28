@@ -174,7 +174,7 @@ void showMidiSettings (MainComponent& mc)
 // UPUTE
 static const char* helpText = R"(RK-717 — UPUTE
 
-FILE (gore lijevo na stolu)
+FILE (gore lijevo)
   New Project (Ctrl+N) · Open Project… (Ctrl+O) · Open Recent · Save Project (Ctrl+S)
   Save Project As… (Ctrl+Shift+S) · Quit (Ctrl+Q)
   Projekt (.rkproj) sadrži sve semplove banaka A–D, postavke padova, sekvence i tempo.
@@ -271,7 +271,7 @@ COPY PAD / PASTE PAD
   Tipkovnica: Ctrl+C kopira trenutni pad, Ctrl+V ga lijepi na trenutni pad
   (trenutni pad = zadnji pritisnuti; bez zvuka se bira s REMAIN + pad).
 
-TELEVIZOR (desno na stolu)
+TELEVIZOR (ekran iznad samplera)
   POWER / STAND BY — pali i gasi ekran (lampica: zelena = radi, crvena = ugašen).
   CH ▼ ▲ ili MENU — kanal 1 WAVE (valni oblik trenutnog pada, MARK točke, pozicija reprodukcije)
                     ili kanal 2 SEQ (step sekvencer).

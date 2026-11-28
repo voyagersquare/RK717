@@ -59,7 +59,7 @@ public:
     juce::Rectangle<int> getScreenArea() const;
 
     /** kućište, tipke, zvučnik, postolje i sjena — crta se jednom u sliku stola */
-    void paintCabinet (juce::Graphics& g) const;
+    void paintCabinet (juce::Graphics& g, bool flat = false) const;   // flat: ugrađen u panel (bez gornje plohe i postolja)
     /** ekran (sadržaj, sjaj stakla) i lampica */
     void paintScreen (juce::Graphics& g, const TvState& s);
 

@@ -35,9 +35,10 @@ juce::Rectangle<int> Tv::getScreenArea() const
 }
 
 // =========================================================================================
-void Tv::paintCabinet (juce::Graphics& g) const
+void Tv::paintCabinet (juce::Graphics& g, bool flat) const
 {
     const float K = k();
+    if (! flat) {
 
     // sjena na stolu
     {
@@ -71,6 +72,7 @@ void Tv::paintCabinet (juce::Graphics& g) const
         }
         g.setColour (C (0x30ffffff)); g.strokePath (top, juce::PathStrokeType (1.0f));
     }
+    } // ! flat
     // prednja strana kućišta
     {
         auto f = rc (0, 0, 1000, 660);
