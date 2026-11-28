@@ -42,6 +42,7 @@ Step sekvencer (kanal 2):
 ## Kao pravi SP-202
 
 - **Polifonija 4 glasa**: najviše 4 zvuka istovremeno; peti utiša najstariji.
+- **Pad reže pad**: pad pokrenut rukom (miš, tipkovnica, MIDI) odmah utiša pad koji je svirao. Sekvencer i dalje svira više padova zajedno (npr. kick i hi-hat na istom koraku).
 - **BPM i petlje**: ako je BPM postavljen (▲/▼ ili TAP) prije snimanja, END se nakon snimanja sam postavi na cijeli broj otkucaja.
 
 ## Gornji red

@@ -298,6 +298,9 @@ bool MainComponent::startPad (int pad)
     PlayOptions o;
     if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { o.start = c.markStart; o.end = c.markEnd; }
     o.loop = c.loop; o.reverse = c.reverse;
+    // novi pad reže ostale (pad koji je svirao se odmah utiša); sekvencer ostaje polifon
+    for (int other = 0; other < numSlots; ++other)
+        if (other != s && engine.isPlaying (other)) stopSlot (other);
     engine.play (s, smp, o);
     latched[(size_t) s] = hold;
     held[(size_t) s] = true;
@@ -333,6 +336,7 @@ void MainComponent::padDown (int pad)
                 mode = Mode::MarkEnd;
             }
             else { mode = Mode::MarkStart; markPadTime = nowMs(); }
+            for (int other = 0; other < numSlots; ++other) if (other != s && engine.isPlaying (other)) stopSlot (other);
             engine.play (s, smp, o);           // cijeli sempl (bez starih granica)
             held[(size_t) s] = true;
             return;
