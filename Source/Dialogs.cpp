@@ -295,6 +295,9 @@ PATTERN (tipka ispod padova)
   (kanal 2) sprema se u njega. Svaki pattern ima svoju duljinu (LEN 16–128).
   Točkica na padu = pattern ima korake. Ako sekvenca svira, novi pattern počinje kad
   trenutni dođe do kraja (pad trepće dok čeka). Isključi PATTERN da padovi opet sviraju.
+  Desni klik na pad u PATTERN načinu: Copy PATTERN / Paste PATTERN / Obriši PATTERN
+  (Ctrl+C / Ctrl+V za trenutni pattern). Kopija je ista kao original: koraci svih padova
+  u svim bankama, jačine (velocity) i duljina.
 
 SONG (tipka ispod padova)
   Kad svijetli, televizor prikazuje pjesmu: 32 mjesta za patterne.

@@ -118,6 +118,12 @@ private:
     void exportPad (int slot);
     void showPadMenu (int pad);
     void copyPad (int slot);
+    // Copy / Paste PATTERN (PATTERN način): koraci svih 32 pada, jačine i duljina
+    struct PatternClip { bool valid = false; int from = 0, len = 16; std::array<juce::String, numSlots> bits, vel; };
+    PatternClip patClip;
+    void showPatternMenu (int pat);
+    void copyPattern (int pat);
+    void pastePattern (int pat);
     void browseForPad (int pad);
     void previewFile (const juce::File& f);
     void stopPreview();

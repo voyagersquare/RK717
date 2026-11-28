@@ -929,8 +929,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     else if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier, 0)) saveProject (true, nullptr);
     else if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) saveProject (false, nullptr);
     else if (k == juce::KeyPress ('q', juce::ModifierKeys::commandModifier, 0)) juce::JUCEApplication::getInstance()->systemRequestedQuit();
-    else if (k == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0)) copyPad (slotOf (cur));
-    else if (k == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0)) pastePad (slotOf (cur));
+    else if (k == juce::KeyPress ('c', juce::ModifierKeys::commandModifier, 0)) { if (patternMode) copyPattern (editPat); else copyPad (slotOf (cur)); }
+    else if (k == juce::KeyPress ('v', juce::ModifierKeys::commandModifier, 0)) { if (patternMode) pastePattern (editPat); else pastePad (slotOf (cur)); }
     else
     {
         switch (juce::CharacterFunctions::toUpperCase (k.getTextCharacter()))
@@ -1010,8 +1010,66 @@ void MainComponent::exportPad (int slot)
         });
 }
 
+// ---------------- Copy / Paste PATTERN ----------------
+void MainComponent::copyPattern (int pat)
+{
+    patClip.valid = true;
+    patClip.from = pat;
+    patClip.len = engine.seqLength (pat);
+    for (int s = 0; s < numSlots; ++s) { patClip.bits[(size_t) s] = engine.seqSlotToHex (pat, s); patClip.vel[(size_t) s] = engine.seqVelToHex (pat, s); }
+    flash ("CPy", 800);
+}
+
+void MainComponent::pastePattern (int pat)
+{
+    if (! patClip.valid) { flash ("---"); return; }
+    if (pat == patClip.from && engine.seqLength (pat) == patClip.len) { flash ("PSt", 800); return; }
+    auto doPaste = [this, pat]
+    {
+        // kopija je ista kao original: svi koraci svih banaka, jačine i duljina
+        engine.seqSetLength (pat, patClip.len);
+        for (int s = 0; s < numSlots; ++s)
+        {
+            engine.seqSlotFromHex (pat, s, patClip.bits[(size_t) s]);
+            engine.seqVelFromHex (pat, s, patClip.vel[(size_t) s]);
+        }
+        if (pat == editPat) seqPage = juce::jmin (seqPage, patClip.len / 16 - 1);
+        saveSoon();
+        flash ("PSt", 800);
+        repaint (tv.getArea());
+    };
+    if (engine.seqPatternHasSteps (pat))
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+            "P" + juce::String (pat + 1) + juce::String (juce::CharPointer_UTF8 (" već ima korake. Zamijeniti ga kopijom P")) + juce::String (patClip.from + 1) + "?",
+            "Zamijeni", "Odustani", nullptr,
+            juce::ModalCallbackFunction::create ([doPaste] (int r) { if (r == 1) doPaste(); }));
+    else doPaste();
+}
+
+void MainComponent::showPatternMenu (int pat)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Pattern P" + juce::String (pat + 1) + "   (" + juce::String (engine.seqLength (pat)) + " steps"
+                        + (engine.seqPatternHasSteps (pat) ? ")" : ", prazan)"));
+    m.addItem (1, "Copy PATTERN   (Ctrl+C)");
+    m.addItem (2, "Paste PATTERN   (Ctrl+V)" + (patClip.valid ? "   [P" + juce::String (patClip.from + 1) + "]" : juce::String()), patClip.valid);
+    m.addSeparator();
+    m.addItem (3, juce::String (juce::CharPointer_UTF8 ("Obriši PATTERN")), engine.seqPatternHasSteps (pat));
+    m.showMenuAsync (juce::PopupMenu::Options(), [this, pat] (int r)
+    {
+        if (r == 1) copyPattern (pat);
+        else if (r == 2) pastePattern (pat);
+        else if (r == 3)
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+                juce::String (juce::CharPointer_UTF8 ("Obrisati sve korake u P")) + juce::String (pat + 1) + "?",
+                juce::String (juce::CharPointer_UTF8 ("Obriši")), "Odustani", nullptr,
+                juce::ModalCallbackFunction::create ([this, pat] (int res) { if (res == 1) { engine.seqClearPattern (pat); saveSoon(); repaint (tv.getArea()); } }));
+    });
+}
+
 void MainComponent::showPadMenu (int pad)
 {
+    if (patternMode) { showPatternMenu (pad); return; }   // PATTERN: pad = pattern P1–P8
     const int s = slotOf (pad);
     juce::PopupMenu m;
     m.addSectionHeader ("Banka " + juce::String::charToString ((juce::juce_wchar) ('A' + bank)) + " - Pad " + juce::String (pad + 1)

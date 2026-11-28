@@ -35,7 +35,7 @@ Step sekvencer (kanal 2):
 
 ## PATTERN i SONG (tipke ispod padova)
 
-- **PATTERN**: kad svijetli, padovi 1–8 (u svakoj banci) biraju pattern **P1–P8** umjesto da sviraju, kao na SP-404 MK2. Sve što se nacrta u step sekvenceru sprema se u odabrani pattern; svaki pattern ima svoju duljinu (16–128 koraka). Ako sekvenca svira, novi pattern počinje kad trenutni dođe do kraja.
+- **PATTERN**: kad svijetli, padovi 1–8 (u svakoj banci) biraju pattern **P1–P8** umjesto da sviraju, kao na SP-404 MK2. Sve što se nacrta u step sekvenceru sprema se u odabrani pattern; svaki pattern ima svoju duljinu (16–128 koraka). Ako sekvenca svira, novi pattern počinje kad trenutni dođe do kraja. Desni klik na pad u PATTERN načinu nudi **Copy PATTERN / Paste PATTERN / Obriši PATTERN** (ili `Ctrl+C` / `Ctrl+V`); kopija ima sve korake svih banaka, jačine i duljinu originala.
 - Dok su uključene, tipke SONG i PATTERN imaju crveni svijetleći rub koji titra u ritmu, kao TAP.
 - **SONG**: televizor prikazuje pjesmu s **32 mjesta**. Lijevi klik na mjesto otvara izbornik **Pattern 1–8** i **Empty**, desni klik ga prazni. **Ctrl + lijevi klik** na popunjeno mjesto i povlačenje na drugo mjesto kopira taj pattern (izvor ostaje). PLAY svira popunjena mjesta redom i vrti pjesmu ukrug.
 
