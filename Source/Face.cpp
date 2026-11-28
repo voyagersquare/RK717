@@ -479,8 +479,8 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
         {
             const bool on = s.power && s.muteGroup > 0;
             const juce::String t = "grp:" + (s.muteGroup > 0 ? juce::String (s.muteGroup) : juce::String ("-"));
-            if (on) text (g, t, R (39, 226, 80, 20), 16.0f, col::legendOn.withAlpha (0.35f), juce::Justification::centredLeft);
-            text (g, t, R (40, 227, 80, 18), 16.0f, on ? col::legendOn : col::legendOff, juce::Justification::centredLeft);
+            // isti font i veličina kao natpis BPM
+            text (g, t, R (62, 229, 60, 16), 13.0f, on ? red : col::legendOff, juce::Justification::centredLeft);
         }
         paintSeg (g, R (128, 206, 86, 40), s.display, s.power);
         paintButton (g, ArrowDown, juce::CharPointer_UTF8 ("\xe2\x96\xbc"), 1, s, 11.0f);
