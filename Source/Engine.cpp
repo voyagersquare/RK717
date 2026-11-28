@@ -94,6 +94,7 @@ Engine::Engine()
     for (auto& g : slotGain) g.store (1.0f);
     slotGainS.fill (1.0);
     for (auto& p : seqBits) for (auto& b : p) { b[0].store (0); b[1].store (0); }
+    for (auto& p : seqVel) for (auto& b : p) for (auto& w : b) w.store (0);
     for (auto& l : patLen) l.store (16);
     for (auto& x : song) x.store (-1);
     for (auto& k : seqSkip) k.store (-1);
@@ -150,6 +151,7 @@ void Engine::startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o
     v.grainPhase = 0;
     v.env = 0; v.release = false; v.active = true;
     v.stopAfter = -1;
+    v.vel = 1.0f;
     v.step = s->sampleRate / sampleRate.load();
     v.timeRatio = slotFxType[(size_t) slot].load() == (int) Fx::Time ? std::pow (2.0, (slotFxCtl[(size_t) slot].load() - 0.5) * 2.0) : 1.0;
     playing[(size_t) slot].store (true);
@@ -190,7 +192,44 @@ bool Engine::seqPatternHasSteps (int pat) const
     return false;
 }
 
-void Engine::seqClearSlot (int pat, int slot) { seqBits[(size_t) pat][(size_t) slot][0].store (0); seqBits[(size_t) pat][(size_t) slot][1].store (0); }
+void Engine::seqClearSlot (int pat, int slot)
+{
+    seqBits[(size_t) pat][(size_t) slot][0].store (0); seqBits[(size_t) pat][(size_t) slot][1].store (0);
+    for (auto& w : seqVel[(size_t) pat][(size_t) slot]) w.store (0);
+}
+
+void Engine::seqSetVelocity (int pat, int slot, int step, int level)
+{
+    if (pat < 0 || pat >= numPatterns || slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return;
+    level = juce::jlimit (0, 3, level);
+    const juce::uint64 bit = (juce::uint64) 1 << (step & 63);
+    auto& v = seqVel[(size_t) pat][(size_t) slot];
+    const size_t w = (size_t) (step >> 6);
+    if (level & 1) v[w].fetch_or (bit); else v[w].fetch_and (~bit);           // niži bit
+    if (level & 2) v[w + 2].fetch_or (bit); else v[w + 2].fetch_and (~bit);   // viši bit
+}
+
+int Engine::seqGetVelocity (int pat, int slot, int step) const
+{
+    if (pat < 0 || pat >= numPatterns || slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return 0;
+    const auto& v = seqVel[(size_t) pat][(size_t) slot];
+    const size_t w = (size_t) (step >> 6);
+    const int b = step & 63;
+    return (int) ((v[w].load() >> b) & 1) | (int) (((v[w + 2].load() >> b) & 1) << 1);
+}
+
+juce::String Engine::seqVelToHex (int pat, int slot) const
+{
+    juce::String h;
+    for (const auto& w : seqVel[(size_t) pat][(size_t) slot]) h << juce::String::toHexString ((juce::int64) w.load()).paddedLeft ('0', 16);
+    return h;
+}
+
+void Engine::seqVelFromHex (int pat, int slot, const juce::String& hex)
+{
+    if (hex.length() != 64) return;
+    for (int i = 0; i < 4; ++i) seqVel[(size_t) pat][(size_t) slot][(size_t) i].store ((juce::uint64) hex.substring (i * 16, i * 16 + 16).getHexValue64());
+}
 void Engine::seqClearPattern (int pat) { for (int s = 0; s < numSlots; ++s) seqClearSlot (pat, s); }
 
 void Engine::seqClearAll()
@@ -233,6 +272,7 @@ void Engine::seqRecordHit (int slot)
     const bool next = seqFrac.load() >= 0.5f;
     const int step = next ? (cur + 1) % len : cur;
     seqSetStep (pat, slot, step, true);
+    seqSetVelocity (pat, slot, step, 0);   // snimljeni udarac: puna jačina
     if (next) seqSkip[(size_t) slot].store (step); // udarac je već odsviran
 }
 
@@ -275,6 +315,7 @@ void Engine::seqTick()
         const auto& ss = seqSlots[(size_t) s];
         if (ss.smp == nullptr) continue;
         startVoiceLocked (s, ss.smp, ss.opts);
+        voices[(size_t) s].vel = velocityGain (seqGetVelocity (pat, s, step));
         if (ss.gated) voices[(size_t) s].stopAfter = (int) spb;
     }
     seqCur.store (step);
@@ -523,8 +564,8 @@ bool Engine::renderVoice (Voice& v, float* L, float* R, int n, bool stretch, dou
             if (v.tl >= v.end) v.tl -= span;
             else if (v.tl < v.start) v.tl += span;
         }
-        L[k] = l * v.env;
-        R[k] = r * v.env;
+        L[k] = l * v.env * v.vel;
+        R[k] = r * v.env * v.vel;
     }
     v.timeRatio += (target - v.timeRatio) * juce::jmin (1.0, n / 2048.0);
     return true;

@@ -316,6 +316,33 @@ int main()
         CHECK (st2.size() >= 2 && st2.back().second == 1);
     }
 
+    // ---- velocity koraka: 127 / 96 / 64 / 32 ----
+    {
+        auto tone = makeSample (sine (sr, 0.05, 500), sr, Quality::HiFi, false, "t");
+        std::array<SeqSlot, numSlots> slots; slots[0].smp = tone;
+        auto peakAtLevel = [&] (int level)
+        {
+            Engine q; q.prepare (sr, 512); q.setVolume (0.5f); q.setSeqSlots (slots); q.seqSetBpm (120);
+            q.seqSetStep (0, 0, 0, true); q.seqSetVelocity (0, 0, 0, level);
+            CHECK (q.seqGetVelocity (0, 0, 0) == level);
+            q.seqPlay (true);
+            std::vector<float> zi (256, 0.0f), l (256), r (256);
+            float pk = 0;
+            for (int b = 0; b < 8; ++b) { q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256); for (auto v : l) pk = std::max (pk, std::abs (v)); }
+            return pk;
+        };
+        const float full = peakAtLevel (0);
+        CHECK (std::abs (peakAtLevel (1) / full - 96.0f / 127.0f) < 0.02f);
+        CHECK (std::abs (peakAtLevel (2) / full - 64.0f / 127.0f) < 0.02f);
+        CHECK (std::abs (peakAtLevel (3) / full - 32.0f / 127.0f) < 0.02f);
+        // spremanje jačine u heks i natrag, i brisanje
+        Engine a; a.seqSetStep (3, 5, 70, true); a.seqSetVelocity (3, 5, 70, 2); a.seqSetVelocity (3, 5, 1, 3);
+        Engine b; b.seqVelFromHex (3, 5, a.seqVelToHex (3, 5));
+        CHECK (b.seqGetVelocity (3, 5, 70) == 2 && b.seqGetVelocity (3, 5, 1) == 3 && b.seqGetVelocity (3, 5, 2) == 0);
+        a.seqClearSlot (3, 5);
+        CHECK (a.seqGetVelocity (3, 5, 70) == 0 && ! a.seqGetStep (3, 5, 70));
+    }
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }

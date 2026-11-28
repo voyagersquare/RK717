@@ -262,7 +262,9 @@ TELEVIZOR (desno na stolu)
 
 STEP SEKVENCER (kanal 2)
   Redovi su 8 padova trenutne banke (A/B, C/D), stupci su koraci (šesnaestinke).
-  Klik na ćeliju pali / gasi korak. Klik na ime reda svira taj pad.
+  Klik na ćeliju pali korak i mijenja jačinu (velocity): 1. klik = puna (127), 2. = tiše (96),
+  3. = još tiše (64), 4. = najtiše (32), 5. klik briše korak. Desni klik briše odmah.
+  Tiši korak je tamniji, a bijeli stupić pokazuje jačinu. Klik na ime reda svira taj pad.
   PLAY / STOP (ili razmaknica) · REC: udarci po padovima dok sekvenca svira upisuju se
   u najbliži korak · CLR briše korake trenutne banke · LEN 16 / 32 / 64 / 128 koraka ·
   BPM < > (Shift = 0.1) · PAGE < > i tipke ispod mreže biraju stranicu od 16 koraka.

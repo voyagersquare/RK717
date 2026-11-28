@@ -24,7 +24,8 @@ struct TvState
     int curRow = 0;
     std::array<juce::String, 8> rowNames;
     std::array<bool, 8> rowHas {};
-    std::function<bool (int row, int step)> getStep;
+    /** -1 = korak isključen, inače jačina 0 (puna) … 3 (najtiše) */
+    std::function<int (int row, int step)> getStep;
     // patterni i pjesma
     int editPat = 0, playPat = 0, queuedPat = -1;
     bool songMode = false;

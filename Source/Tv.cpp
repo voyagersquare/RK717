@@ -343,11 +343,22 @@ void Tv::paintSeq (juce::Graphics& g, const TvState& s, R scr)
         {
             const int step = s.page * 16 + c;
             auto cr = L ({ gridX + c * cellW, y, cellW - 5, rowH - 5 });
-            const bool on = s.getStep && s.getStep (row, step);
+            const int lvl = s.getStep ? s.getStep (row, step) : -1;
+            const bool on = lvl >= 0;
             const bool beat = (c % 4) == 0;
-            g.setColour (on ? green : (beat ? C (0xff173a22) : C (0xff0f2617)));
+            g.setColour (beat ? C (0xff173a22) : C (0xff0f2617));
             g.fillRect (cr);
-            if (on) { g.setColour (green.withAlpha (0.3f)); g.drawRect (cr.expanded (1.5f * K), 1.5f * K); }
+            if (on)
+            {
+                // jačina koraka: svjetlina ćelije + bijeli stupić (puna = cijela visina)
+                const float a = 1.0f - 0.22f * (float) lvl;
+                g.setColour (green.withAlpha (a));
+                g.fillRect (cr);
+                g.setColour (green.withAlpha (0.3f * a)); g.drawRect (cr.expanded (1.5f * K), 1.5f * K);
+                const float h = cr.getHeight() * (4 - lvl) / 4.0f;
+                g.setColour (C (0xe0ffffff));
+                g.fillRect (R (cr.getRight() - 6 * K, cr.getBottom() - h, 3.5f * K, h));
+            }
             if (step == s.curStep) { g.setColour (C (0x80ffffff)); g.fillRect (cr); }
         }
     }

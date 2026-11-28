@@ -29,13 +29,14 @@ Desno na stolu stoji stari CRT televizor **RK-TV**:
 Step sekvencer (kanal 2):
 - Tempo je zajednički: BPM na zaslonu samplera (TAP, ▲/▼) i BPM na televizoru su isti.
 - **16, 32, 64 ili 128 koraka** (šesnaestinke), redovi su 8 padova trenutne banke, a uzorak se pamti za sve 4 banke.
-- Klik na ćeliju pali / gasi korak, a klik na ime reda svira pad.
+- Klik na ćeliju pali korak i mijenja jačinu (**velocity**): 1. klik puna (127), 2. tiše (96), 3. još tiše (64), 4. najtiše (32), 5. klik briše korak; desni klik briše odmah. Tiši korak je tamniji, a bijeli stupić pokazuje jačinu. Klik na ime reda svira pad.
 - **PLAY / STOP** (ili razmaknica), **REC** (udarci po padovima dok sekvenca svira upisuju se u najbliži korak), **CLR**, **LEN**, **BPM < >**, stranice po 16 koraka.
 - Vrijeme se računa u audio jezgri, točno na uzorak. GATE i LOOP padovi sviraju jedan korak.
 
 ## PATTERN i SONG (tipke ispod padova)
 
 - **PATTERN**: kad svijetli, padovi 1–8 (u svakoj banci) biraju pattern **P1–P8** umjesto da sviraju, kao na SP-404 MK2. Sve što se nacrta u step sekvenceru sprema se u odabrani pattern; svaki pattern ima svoju duljinu (16–128 koraka). Ako sekvenca svira, novi pattern počinje kad trenutni dođe do kraja.
+- Dok su uključene, tipke SONG i PATTERN imaju crveni svijetleći rub koji titra u ritmu, kao TAP.
 - **SONG**: televizor prikazuje pjesmu s **32 mjesta**. Lijevi klik na mjesto otvara izbornik **Pattern 1–8** i **Empty**, desni klik ga prazni. PLAY svira popunjena mjesta redom i vrti pjesmu ukrug.
 
 ## Gornji red

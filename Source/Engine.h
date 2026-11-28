@@ -130,6 +130,12 @@ public:
     int seqCurrentStep() const { return seqRunning.load() ? seqCur.load() : -1; }
     /** Snimanje udarca u pattern koji svira: upisuje se u najbliži korak. */
     void seqRecordHit (int slot);
+    /** jačina koraka (velocity): 0 = puna (127), 1 = 96, 2 = 64, 3 = 32 */
+    void seqSetVelocity (int pat, int slot, int step, int level);
+    int seqGetVelocity (int pat, int slot, int step) const;
+    static float velocityGain (int level) { const float g[4] { 1.0f, 96.0f / 127.0f, 64.0f / 127.0f, 32.0f / 127.0f }; return g[juce::jlimit (0, 3, level)]; }
+    juce::String seqVelToHex (int pat, int slot) const;
+    void seqVelFromHex (int pat, int slot, const juce::String& hex);
     juce::String seqSlotToHex (int pat, int slot) const;
     void seqSlotFromHex (int pat, int slot, const juce::String& hex);
 
@@ -166,6 +172,7 @@ private:
         double tl = 0, step = 1, aStart = 0, bStart = 0;
         int grainPhase = 0;
         float env = 0;
+        float vel = 1.0f;   // jačina udarca (velocity) iz sekvencera
         int stopAfter = -1; // sekvencer: GATE pad svira jedan korak
         double timeRatio = 1.0; // TIME efekt pada (izglađen)
     };
@@ -214,6 +221,8 @@ private:
     static constexpr int numPatterns = 8, songLen = 32;
     std::array<SeqSlot, numSlots> seqSlots;
     std::array<std::array<std::array<std::atomic<juce::uint64>, 2>, numSlots>, numPatterns> seqBits;
+    // velocity: dvije bitne ravnine (niži i viši bit razine 0–3) po koraku
+    std::array<std::array<std::array<std::atomic<juce::uint64>, 4>, numSlots>, numPatterns> seqVel;
     std::array<std::atomic<int>, numPatterns> patLen;
     std::array<std::atomic<int>, songLen> song;
     std::array<std::atomic<int>, numSlots> seqSkip; // korak koji se preskače jednom (snimljeni udarac)

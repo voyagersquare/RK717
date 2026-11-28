@@ -551,7 +551,22 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     paintButton (g, BtnSource, "SOURCE", 4, s, 11.0f);
 
     // ---- donji rub ----
-    paintButton (g, BtnSong, {}, 3, s); paintButton (g, BtnPattern, {}, 3, s);
+    {
+        // SONG / PATTERN: kad su uključeni, crveni svijetleći rub koji titra u ritmu (kao TAP)
+        FaceState plain = s;
+        plain.lit[BtnSong] = plain.lit[BtnPattern] = false;
+        for (auto c : { BtnSong, BtnPattern })
+        {
+            paintButton (g, c, {}, 3, plain);
+            if (! (s.power && s.lit[(size_t) c])) continue;
+            auto r = rects[(size_t) c].translated (0, s.pressed[(size_t) c] ? 1.5f : 0.0f);
+            if (s.tapBeat) glow (g, r, 8.0f, 3.0f, C (0xffff4a1a));
+            g.setColour (s.tapBeat ? C (0xffff6a3a) : C (0xffc0361f));
+            g.drawRoundedRectangle (r.reduced (0.8f), 3.0f, 2.0f);
+            g.setColour (C (0xffff4a1a).withAlpha (s.tapBeat ? 0.35f : 0.15f));
+            g.fillRoundedRectangle (r.reduced (2.0f), 2.0f);
+        }
+    }
     text (g, "SONG", R (rects[BtnSong].getX() - 10, rects[BtnSong].getBottom() + 4, rects[BtnSong].getWidth() + 20, 11), 9.5f, red);
     text (g, "PATTERN", R (rects[BtnPattern].getX() - 10, rects[BtnPattern].getBottom() + 4, rects[BtnPattern].getWidth() + 20, 11), 9.5f, red);
     text (g, "MEMORY CARD", R (190, 598, 120, 11), 9.0f, red);

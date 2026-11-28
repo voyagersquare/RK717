@@ -1171,6 +1171,8 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
             {
                 auto* se = pe->createNewChildElement ("S");
                 se->setAttribute ("slot", slotName (sl)); se->setAttribute ("bits", hex);
+                const auto vh = engine.seqVelToHex (p, sl);
+                if (vh.containsAnyOf ("123456789abcdefABCDEF")) se->setAttribute ("vel", vh);
             }
         }
     }
@@ -1208,7 +1210,11 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         {
             const auto nm = se->getStringAttribute ("slot");
             const int sl = (nm[0] - 'A') * padsPerBank + nm.substring (1).getIntValue() - 1;
-            if (sl >= 0 && sl < numSlots) engine.seqSlotFromHex (p, sl, se->getStringAttribute ("bits"));
+            if (sl >= 0 && sl < numSlots)
+            {
+                engine.seqSlotFromHex (p, sl, se->getStringAttribute ("bits"));
+                if (se->hasAttribute ("vel")) engine.seqVelFromHex (p, sl, se->getStringAttribute ("vel"));
+            }
         }
     }
     {
@@ -1778,7 +1784,11 @@ TvState MainComponent::tvState()
     }
     const int b = bank;
     const int ep = editPat;
-    t.getStep = [this, b, ep] (int row, int step) { return engine.seqGetStep (ep, b * padsPerBank + row, step); };
+    t.getStep = [this, b, ep] (int row, int step)
+    {
+        const int sl = b * padsPerBank + row;
+        return engine.seqGetStep (ep, sl, step) ? engine.seqGetVelocity (ep, sl, step) : -1;
+    };
     if (nowMs() < tvOsdUntil) { t.osd = tvOsd; t.osdLevel = tvOsdLevel; }
     return t;
 }
@@ -1924,7 +1934,11 @@ void MainComponent::showExport()
         for (int p = 0; p < 8; ++p)
         {
             off->seqSetLength (p, engine.seqLength (p));
-            for (int s = 0; s < numSlots; ++s) off->seqSlotFromHex (p, s, engine.seqSlotToHex (p, s));
+            for (int s = 0; s < numSlots; ++s)
+            {
+                off->seqSlotFromHex (p, s, engine.seqSlotToHex (p, s));
+                off->seqVelFromHex (p, s, engine.seqVelToHex (p, s));
+            }
         }
         for (int i = 0; i < 32; ++i) off->songSetSlot (i, engine.songGetSlot (i));
         off->seqSetBpm (seqBpm);
@@ -2046,7 +2060,16 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
         case TvHit::SeqCell:
         {
             const int slot = slotOf (a), step = seqPage * 16 + b;
-            if (step < editLen()) engine.seqSetStep (editPat, slot, step, ! engine.seqGetStep (editPat, slot, step));
+            // klikovi: puna jačina → tiše → još tiše → najtiše → briše (desni klik briše odmah)
+            if (step < editLen())
+            {
+                const bool on = engine.seqGetStep (editPat, slot, step);
+                const int lvl = engine.seqGetVelocity (editPat, slot, step);
+                if (e.mods.isPopupMenu()) engine.seqSetStep (editPat, slot, step, false);
+                else if (! on) { engine.seqSetStep (editPat, slot, step, true); engine.seqSetVelocity (editPat, slot, step, 0); }
+                else if (lvl < 3) engine.seqSetVelocity (editPat, slot, step, lvl + 1);
+                else { engine.seqSetStep (editPat, slot, step, false); engine.seqSetVelocity (editPat, slot, step, 0); }
+            }
             cur = a;
             saveSoon(); break;
         }
