@@ -205,10 +205,13 @@ REPRODUKCIJA
   3. tipka: TRIGGER / GATE · 4. tipka: LOOP / ONE SHOT · 5. tipka: NORMAL / REVERSE (za trenutni pad).
   HOLD zadržava padove u GATE načinu. CANCEL izlazi iz bilo kojeg načina, a u normalnom
   načinu zaustavlja sve padove.
+  RAZMAKNICA = STOP: zaustavlja sve zvukove i sekvencer. Kad ništa ne svira, pokreće sekvencer.
 
 START / END POINT (MARK)
-  Dok pad svira pritisni MARK (početak), pa opet MARK (kraj). MARK svijetli kad je
-  označeni dio aktivan; kad pad ne svira, MARK ga uključuje / isključuje.
+  Čim se sempl učita na pad, START marker je na početku (vidi se na televizoru, kanal WAVE).
+  Dok pad svira, MARK postavlja END marker na mjestu reprodukcije — pad tada svira od START
+  do END. Shift + MARK (dok svira) pomiče START. Kad pad ne svira, MARK uključuje /
+  isključuje označeni dio (svijetli kad je uključen).
 
 BRISANJE
   DEL → puni padovi trepću → odaberi pad → DEL potvrđuje. CANCEL odustaje.
@@ -288,7 +291,7 @@ SONG (tipka ispod padova)
 
 TIPKOVNICA
   1–8 padovi · R REC · M MARK · H HOLD · S SOURCE · T TAP · P snimanje s računala
-  Razmaknica PLAY/STOP sekvencera · Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
+  Razmaknica STOP svih zvukova (ili PLAY kad ništa ne svira) · Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
   Potenciometri: povlačenje mišem gore/dolje ili kotačić (Shift = fino).
 )";
 

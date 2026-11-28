@@ -68,7 +68,7 @@ private:
     void stopRecording (bool discard);
     void cancel();
     void delButton();
-    void markButton();
+    void markButton (bool setStart = false);
     void bankButton (bool card);
     void fxButton (Fx f);
     void modeButton (int m);
@@ -95,6 +95,12 @@ private:
     // ---- memorija ----
     double capacitySec (bool card) const;
     double usedSec (bool card) const;
+    /** zauzeta memorija kad bi na padu 'slot' bio sempl 'smp' (isti sempl na više padova broji se jednom) */
+    double usedSecWith (bool card, int slot, const SampleData* smp) const;
+    /** STOP: zaustavlja sekvencer i sve zvukove (razmaknica) */
+    void stopEverything();
+    /** padovi s istim zvukom (npr. nakon Paste PAD) dijele isti sempl u memoriji */
+    void shareIdenticalSamples();
     double remainSec() const;
     static bool isCardBank (int bank) { return bank >= 2; }
     int slotOf (int pad) const { return bank * padsPerBank + pad; }

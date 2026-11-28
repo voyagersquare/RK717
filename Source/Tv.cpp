@@ -268,7 +268,7 @@ void Tv::paintWave (juce::Graphics& g, const TvState& s, R scr)
     }
     const float mid = area.getCentreY(), half = area.getHeight() * 0.47f;
     auto xOf = [&] (double pos) { return area.getX() + (float) (pos / smp->length()) * area.getWidth(); };
-    // označeni dio (MARK)
+    // označeni dio (MARK): START i END
     if (s.markStart >= 0 && s.markEnd > s.markStart)
     {
         g.setColour (C (s.markOn ? 0x30ff8a3a : 0x14ff8a3a));
@@ -282,12 +282,19 @@ void Tv::paintWave (juce::Graphics& g, const TvState& s, R scr)
     }
     g.setColour (green.withAlpha (0.25f)); g.strokePath (wave, juce::PathStrokeType (3.0f * K));
     g.setColour (green); g.fillPath (wave);
-    if (s.markStart >= 0 && s.markEnd > s.markStart)
+    auto marker = [&] (int pos, const char* tag)
     {
+        const float x = xOf (pos);
         g.setColour (C (0xffff8a3a));
-        g.drawLine (xOf (s.markStart), area.getY(), xOf (s.markStart), area.getBottom(), 2.0f * K);
-        g.drawLine (xOf (s.markEnd), area.getY(), xOf (s.markEnd), area.getBottom(), 2.0f * K);
-    }
+        g.drawLine (x, area.getY(), x, area.getBottom(), 2.0f * K);
+        juce::Path flag;
+        flag.addTriangle (x, area.getY(), x + 14 * K, area.getY(), x, area.getY() + 14 * K);
+        g.fillPath (flag);
+        g.setFont (faceFont (14 * K));
+        g.drawText (tag, R (x + 4 * K, area.getY() + 14 * K, 90 * K, 16 * K), juce::Justification::centredLeft, false);
+    };
+    if (s.markStart >= 0) marker (s.markStart, "START");
+    if (s.markEnd > s.markStart) marker (s.markEnd, "END");
     if (s.playPos >= 0)
     {
         g.setColour (C (0xffffffff));
