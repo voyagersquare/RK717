@@ -2158,7 +2158,7 @@ std::array<SeqSlot, numSlots> MainComponent::makeSeqSlots() const
         const auto& c = cfg[(size_t) s];
         if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { x.opts.start = c.markStart; x.opts.end = c.markEnd; }
         x.opts.loop = c.loop; x.opts.reverse = c.reverse;
-        x.gated = c.gate || c.loop;
+        x.gated = c.gate;   // GATE: jedan korak; LOOP: vrti se dok ga ne zaustavi idući udarac / STOP
     }
     return a;
 }

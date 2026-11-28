@@ -54,7 +54,7 @@ struct SeqSlot
 {
     SampleData::Ptr smp;
     PlayOptions opts;
-    bool gated = false; // GATE ili LOOP pad: svira samo jedan korak
+    bool gated = false; // GATE pad: svira samo jedan korak (LOOP pad se vrti dalje)
 };
 
 /** Jedna jedinica efekata (PITCH, DELAY, FILTER 1/2, RING MOD) s vlastitim stanjem.

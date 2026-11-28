@@ -285,7 +285,8 @@ STEP SEKVENCER (kanal 2)
   PLAY / STOP (ili razmaknica) · REC: udarci po padovima dok sekvenca svira upisuju se
   u najbliži korak · CLR briše korake trenutne banke · LEN 16 / 32 / 64 / 128 koraka ·
   BPM < > (Shift = 0.1) · PAGE < > i tipke ispod mreže biraju stranicu od 16 koraka.
-  GATE i LOOP padovi u sekvenci sviraju jedan korak; ostali do kraja sempla.
+  U sekvenci GATE pad svira jedan korak, LOOP pad se vrti do idućeg udarca / STOP-a,
+  a ostali sviraju do kraja sempla.
   Sekvenca se sprema automatski.
 
 PATTERN (tipka ispod padova)

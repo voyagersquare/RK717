@@ -31,7 +31,7 @@ Step sekvencer (kanal 2):
 - **16, 32, 64 ili 128 koraka** (šesnaestinke), redovi su 8 padova trenutne banke, a uzorak se pamti za sve 4 banke.
 - Klik na ćeliju pali korak i mijenja jačinu (**velocity**): 1. klik puna (127), 2. tiše (96), 3. još tiše (64), 4. najtiše (32), 5. klik briše korak; desni klik briše odmah. Tiši korak je tamniji, a bijeli stupić pokazuje jačinu. Klik na ime reda svira pad.
 - **PLAY / STOP** (ili razmaknica), **REC** (udarci po padovima dok sekvenca svira upisuju se u najbliži korak), **CLR**, **LEN**, **BPM < >**, stranice po 16 koraka.
-- Vrijeme se računa u audio jezgri, točno na uzorak. GATE i LOOP padovi sviraju jedan korak.
+- Vrijeme se računa u audio jezgri, točno na uzorak. GATE pad svira jedan korak, LOOP pad se vrti do idućeg udarca ili STOP-a, ostali sviraju do kraja sempla.
 
 ## PATTERN i SONG (tipke ispod padova)
 

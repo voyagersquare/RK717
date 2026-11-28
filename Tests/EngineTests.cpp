@@ -383,6 +383,23 @@ int main()
         CHECK (q.isPlaying (1) && q.isPlaying (3));
     }
 
+    // ---- sekvencer: LOOP pad se vrti i nakon kraja sempla, GATE pad svira jedan korak ----
+    {
+        auto shortS = makeSample (sine (sr, 0.5, 300), sr, Quality::HiFi, false, "k");
+        std::array<SeqSlot, numSlots> slots;
+        slots[0].smp = shortS; slots[0].opts.loop = true;            // LOOP
+        slots[1].smp = shortS; slots[1].gated = true;                // GATE
+        Engine q; q.prepare (sr, 512); q.setSeqSlots (slots); q.seqSetBpm (60);   // korak = 0.25 s
+        q.seqSetLength (0, 32);
+        q.seqSetStep (0, 0, 0, true); q.seqSetStep (0, 1, 0, true);
+        q.seqPlay (true);
+        std::vector<float> zi (256, 0.0f), l (256), r (256);
+        for (int b = 0; b < (int) (sr * 2.0 / 256); ++b) q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+        CHECK (q.isPlaying (0));    // LOOP pad i nakon 2 s (sempl traje 0.5 s)
+        CHECK (! q.isPlaying (1));  // GATE pad je stao nakon jednog koraka
+        q.seqPlay (false); q.stopAll();
+    }
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }
