@@ -117,3 +117,4 @@ installer/RK717.iss        Windows instaler (Inno Setup)
 ```
 
 ASIO je zaštitni znak tvrtke Steinberg Media Technologies GmbH. Font Liberation Sans koristi se pod licencom SIL Open Font License (`Resources/LiberationSans-OFL.txt`).
+Tekstura zida temelji se na „Large Red Bricks” (Rob Tuytel, [Poly Haven](https://polyhaven.com/a/large_red_bricks)), licenca CC0 (`Resources/TEXTURES.txt`).

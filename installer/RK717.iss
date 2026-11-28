@@ -2,7 +2,7 @@
 ; CI:  iscc /DAppVersion=2.0.0 installer\RK717.iss
 
 #ifndef AppVersion
-  #define AppVersion "5.0.0"
+  #define AppVersion "5.1.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\build\RK717_artefacts\Release"
@@ -39,6 +39,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#SourceDir}\RK-717.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Resources\LiberationSans-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "..\Resources\TEXTURES.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}\licenses"; DestName: "RK-717-LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
