@@ -255,7 +255,9 @@ BANKE I MEMORIJA
   A/B = interna memorija kao na SP-202: HI-FI 32 s, STANDARD 1:05, LO-FI 1 2:10, LO-FI 2 4:20
   (mono; STEREO troši duplo). C/D = memorijska kartica (klik na MEMORY CARD).
   POLIFONIJA: najviše 4 zvuka istovremeno — peti utiša najstariji.
-  Pad pokrenut rukom (miš, tipkovnica, MIDI) reže pad koji je svirao; sekvencer svira više padova zajedno.
+  MUTE GROUPS (nema ih na originalu): desni klik na pad → Mute Group → None / Group 1–8.
+  Pad u grupi utiša druge padove iz iste grupe kad krene (rukom ili iz sekvencera);
+  padovi bez grupe ne režu jedan drugoga.
 
 DATOTEKE
   Desni klik na pad: učitaj WAV / AIFF / FLAC / OGG / MP3, izvezi WAV, obriši.

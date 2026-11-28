@@ -93,6 +93,7 @@ Engine::Engine()
     for (auto& t : slotFxType) t.store (0);
     for (auto& c : slotFxCtl) c.store (0.5f);
     for (auto& g : slotGain) g.store (1.0f);
+    for (auto& g : slotGroup) g.store (0);
     slotGainS.fill (1.0);
     for (auto& p : seqBits) for (auto& b : p) { b[0].store (0); b[1].store (0); }
     for (auto& p : seqVel) for (auto& b : p) for (auto& w : b) w.store (0);
@@ -144,6 +145,13 @@ void Engine::startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o
     const int len = s->length();
     const int start = juce::jlimit (0, len - 1, o.start);
     const int end = juce::jlimit (start + 1, len, o.end < 0 ? len : o.end);
+    if (slot < numSlots && slotGroup[(size_t) slot].load() > 0)
+    {
+        // Mute Group: pad utiša druge padove iz iste grupe
+        const int grp = slotGroup[(size_t) slot].load();
+        for (int i = 0; i < numSlots; ++i)
+            if (i != slot && voices[(size_t) i].active && slotGroup[(size_t) i].load() == grp) voices[(size_t) i].release = true;
+    }
     if (slot < numSlots)
     {
         // najviše 4 glasa: ako ih već svira 4, najstariji se utiša (kao na SP-202)

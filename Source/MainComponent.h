@@ -16,6 +16,7 @@ struct PadCfg
     Fx fx = Fx::None;      // efekt samo ovog pada
     float fxCtl = 0.5f;    // CONTROL za efekt ovog pada
     float vol = 0.8f;      // VOLUME ovog pada (0.8 = bez promjene)
+    int muteGroup = 0;     // Mute Group 1–8 (0 = bez grupe)
 };
 
 class MainComponent : public juce::Component,

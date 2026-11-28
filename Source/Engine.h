@@ -91,6 +91,8 @@ public:
 
     /** efekt pada (svaki pad ima svoj efekt i svoju vrijednost CONTROL) */
     void setSlotFx (int slot, Fx f, float control) { slotFxType[(size_t) slot].store ((int) f); slotFxCtl[(size_t) slot].store (control); }
+    /** Mute Group pada: 0 = bez grupe, 1–8 = grupa (pad utiša druge padove iz iste grupe) */
+    void setSlotMuteGroup (int slot, int group) { slotGroup[(size_t) slot].store (juce::jlimit (0, 8, group)); }
     /** glasnoća pada (1 = bez promjene); ukupnu glasnoću daje setVolume */
     void setSlotGain (int slot, float g) { slotGain[(size_t) slot].store (g); }
     /** efekt na ulazu kad je uključen SOURCE */
@@ -208,6 +210,7 @@ private:
     std::array<std::atomic<int>, numVoices> slotFxType;
     std::array<std::atomic<float>, numVoices> slotFxCtl;
     std::array<std::atomic<float>, numVoices> slotGain;
+    std::array<std::atomic<int>, numVoices> slotGroup;
     std::array<double, numVoices> slotGainS {};
     FxUnit srcFx;
     std::atomic<int> srcFxType { 0 };

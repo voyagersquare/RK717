@@ -367,6 +367,22 @@ int main()
         CHECK (q.isPlaying (2) && q.isPlaying (previewSlot));
     }
 
+    // ---- Mute Groups: ista grupa reže, bez grupe ne reže ----
+    {
+        Engine q; q.prepare (sr, 512);
+        auto longS = makeSample (sine (sr, 2.0, 300), sr, Quality::HiFi, false, "l");
+        std::vector<float> zi (256, 0.0f), l (256), r (256);
+        auto blocks = [&] (int n) { for (int b = 0; b < n; ++b) q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256); };
+        q.setSlotMuteGroup (0, 3); q.setSlotMuteGroup (1, 3);   // pad 0 i 1 u grupi 3
+        q.play (0, longS, {}); blocks (4);
+        q.play (2, longS, {}); blocks (4);                       // pad 2 bez grupe: ne reže
+        CHECK (q.isPlaying (0) && q.isPlaying (2));
+        q.play (1, longS, {}); blocks (4);                       // pad 1 iz grupe 3 reže pad 0
+        CHECK (! q.isPlaying (0) && q.isPlaying (1) && q.isPlaying (2));
+        q.setSlotMuteGroup (3, 5); q.play (3, longS, {}); blocks (4);   // druga grupa ne reže grupu 3
+        CHECK (q.isPlaying (1) && q.isPlaying (3));
+    }
+
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }

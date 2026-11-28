@@ -298,9 +298,6 @@ bool MainComponent::startPad (int pad)
     PlayOptions o;
     if (c.markOn && c.markStart >= 0 && c.markEnd > c.markStart) { o.start = c.markStart; o.end = c.markEnd; }
     o.loop = c.loop; o.reverse = c.reverse;
-    // novi pad reže ostale (pad koji je svirao se odmah utiša); sekvencer ostaje polifon
-    for (int other = 0; other < numSlots; ++other)
-        if (other != s && engine.isPlaying (other)) stopSlot (other);
     engine.play (s, smp, o);
     latched[(size_t) s] = hold;
     held[(size_t) s] = true;
@@ -336,7 +333,6 @@ void MainComponent::padDown (int pad)
                 mode = Mode::MarkEnd;
             }
             else { mode = Mode::MarkStart; markPadTime = nowMs(); }
-            for (int other = 0; other < numSlots; ++other) if (other != s && engine.isPlaying (other)) stopSlot (other);
             engine.play (s, smp, o);           // cijeli sempl (bez starih granica)
             held[(size_t) s] = true;
             return;
@@ -734,6 +730,7 @@ void MainComponent::syncFx()
     {
         engine.setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
         engine.setSlotGain (s, padGain (cfg[(size_t) s].vol));
+        engine.setSlotMuteGroup (s, cfg[(size_t) s].muteGroup);
     }
     const auto& c = cfg[(size_t) slotOf (cur)];
     engine.setSourceFx (c.fx, c.fxCtl);
@@ -1022,6 +1019,15 @@ void MainComponent::showPadMenu (int pad)
     m.addItem (2, juce::String (juce::CharPointer_UTF8 ("Izvezi WAV…")), samples[(size_t) s] != nullptr);
     m.addItem (3, juce::String (juce::CharPointer_UTF8 ("Obriši")), samples[(size_t) s] != nullptr);
     m.addSeparator();
+    {
+        // Mute Group: padovi iz iste grupe režu jedan drugoga
+        juce::PopupMenu mg;
+        const int g = cfg[(size_t) s].muteGroup;
+        mg.addItem (200, "None", true, g == 0);
+        for (int i = 1; i <= 8; ++i) mg.addItem (200 + i, "Group " + juce::String (i), true, g == i);
+        m.addSubMenu ("Mute Group" + (g > 0 ? "   [" + juce::String (g) + "]" : juce::String()), mg);
+    }
+    m.addSeparator();
     m.addItem (4, "Copy PAD   (Ctrl+C)", samples[(size_t) s] != nullptr);
     m.addItem (5, "Paste PAD   (Ctrl+V)" + (clipSample != nullptr ? "   [" + clipFrom + ": " + clipSample->name + "]" : juce::String()), clipSample != nullptr);
     m.showMenuAsync (juce::PopupMenu::Options(), [this, pad, s] (int r)
@@ -1030,6 +1036,7 @@ void MainComponent::showPadMenu (int pad)
         else if (r == 2) exportPad (s);
         else if (r == 3) { engine.stop (s); removeSample (s); }
         else if (r == 4) copyPad (s);
+        else if (r >= 200 && r <= 208) { cfg[(size_t) s].muteGroup = r - 200; syncFx(); saveSoon(); flash (r == 200 ? "---" : "Gr" + juce::String (r - 200), 800); }
         else if (r == 5) pastePad (s);
     });
 }
@@ -1336,6 +1343,7 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
         e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
         e->setAttribute ("bpm", c.bpm);
         e->setAttribute ("fx", (int) c.fx); e->setAttribute ("fxCtl", c.fxCtl); e->setAttribute ("vol", c.vol);
+        e->setAttribute ("muteGroup", c.muteGroup);
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
     return xml;
@@ -1393,6 +1401,7 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         c.fx = (Fx) juce::jlimit (0, 6, e->getIntAttribute ("fx"));
         c.fxCtl = (float) e->getDoubleAttribute ("fxCtl", 0.5);
         c.vol = (float) e->getDoubleAttribute ("vol", 0.8);
+        c.muteGroup = juce::jlimit (0, 8, e->getIntAttribute ("muteGroup"));
         if (! e->hasAttribute ("quality")) continue;
         const auto wav = wavFor (name);
         juce::AudioBuffer<float> buf; double sr; juce::String err;
@@ -1918,6 +1927,7 @@ TvState MainComponent::tvState()
                + (t.sample->isStereo() ? "   STEREO" : "   MONO") + "   BPM " + fmtBpm (curBpm())
                + (c.loop ? "   LOOP" : "") + (c.gate ? "   GATE" : "") + (c.reverse ? "   REVERSE" : "")
                + "   VOL " + juce::String (juce::roundToInt (c.vol * 99))
+               + (c.muteGroup > 0 ? "   MG " + juce::String (c.muteGroup) : juce::String())
                + (c.fx != Fx::None ? "   FX " + juce::String (juce::StringArray { "", "PITCH", "TIME", "DELAY", "FILTER 1", "FILTER 2", "RING MOD" }[(int) c.fx]) : juce::String());
     }
     t.len = editLen(); t.page = seqPage;
@@ -2082,6 +2092,7 @@ void MainComponent::showExport()
         {
             off->setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
             off->setSlotGain (s, padGain (cfg[(size_t) s].vol));
+            off->setSlotMuteGroup (s, cfg[(size_t) s].muteGroup);
         }
         off->setSeqSlots (makeSeqSlots());
         for (int p = 0; p < 8; ++p)
