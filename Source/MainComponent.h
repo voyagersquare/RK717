@@ -172,6 +172,8 @@ private:
     Face face;
     FaceState fs, lastFs;
     juce::Image faceImage, tableImage;   // tableImage = pozadina: zid, ormarić, sjene
+    juce::Image samplerGrime, tvGlassGrime;   // prljavština preko samplera i stakla ekrana
+    static juce::Image makeGrime (juce::Rectangle<float> r, float corner, float K, int seed, bool glass);
 
     // ---- televizor i sekvencer ----
     Tv tv;

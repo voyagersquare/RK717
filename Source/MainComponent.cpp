@@ -1853,6 +1853,115 @@ static float jag (float t, float seed)
     return std::sin (t * 23.0f + seed) * 0.35f + std::sin (t * 57.0f + seed * 2.1f) * 0.22f + std::sin (t * 131.0f + seed * 0.7f) * 0.12f;
 }
 
+// prljavština, ogrebotine, oguljenost, hrđa, pukotine i patina preko samplera / ekrana
+// (crta se jednom u prozirnu sliku veličine uređaja i stavlja preko njega)
+juce::Image MainComponent::makeGrime (juce::Rectangle<float> r, float corner, float K, int seed, bool glass)
+{
+    using C = juce::Colour;
+    const int iw = juce::jmax (1, (int) std::ceil (r.getWidth()) + 2), ih = juce::jmax (1, (int) std::ceil (r.getHeight()) + 2);
+    juce::Image img (juce::Image::ARGB, iw, ih, true);
+    juce::Graphics g (img);
+    juce::Path clip; clip.addRoundedRectangle (1.0f, 1.0f, r.getWidth(), r.getHeight(), corner);
+    g.reduceClipRegion (clip);
+    const float W = r.getWidth(), H = r.getHeight();
+    juce::Random rnd (seed);
+    auto blob = [&rnd] (juce::Point<float> c, float rad)
+    {
+        juce::Path p;
+        for (int i = 0; i < 16; ++i)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) i / 16.0f;
+            const float rr = rad * (0.55f + rnd.nextFloat() * 0.6f);
+            const juce::Point<float> q (c.x + std::cos (a) * rr, c.y + std::sin (a) * rr * 0.8f);
+            if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
+        }
+        p.closeSubPath();
+        return p;
+    };
+    // patina i prašina: više pri dnu i u kutovima
+    g.setGradientFill (juce::ColourGradient (C (0x00000000), 0, H * 0.45f, C (0x403a2c1c), 0, H, false));
+    g.fillAll();
+    for (int i = 0; i < (int) (W * H / 30); ++i)
+    {
+        const float x = rnd.nextFloat() * W, y = rnd.nextFloat() * H;
+        const float edge = juce::jmin (juce::jmin (x, W - x), juce::jmin (y, H - y)) / (0.25f * juce::jmin (W, H));
+        if (rnd.nextFloat() < juce::jlimit (0.15f, 1.0f, 1.0f - edge * 0.8f) + y / H * 0.3f)
+        {
+            g.setColour (C (0xffc8b89a).withAlpha (0.05f + rnd.nextFloat() * 0.10f));
+            g.fillEllipse (x, y, 1.0f + rnd.nextFloat() * 1.5f, 1.0f + rnd.nextFloat() * 1.5f);
+        }
+    }
+    // mrlje (prsti, prljavština)
+    for (int i = 0; i < 18; ++i)
+    {
+        g.setColour (C (rnd.nextBool() ? 0xff2a1e14 : 0xff4a3a28).withAlpha (0.05f + rnd.nextFloat() * 0.08f));
+        g.fillPath (blob ({ rnd.nextFloat() * W, H * 0.3f + rnd.nextFloat() * H * 0.7f }, (8 + rnd.nextFloat() * 28) * K));
+    }
+    if (! glass)
+    {
+        // oguljena boja po rubovima: ispod se vidi svjetlija sivkasta podloga
+        for (int i = 0; i < 40; ++i)
+        {
+            float x, y;
+            const int side = rnd.nextInt (4);
+            if (side == 0)      { x = rnd.nextFloat() * 10 * K;      y = rnd.nextFloat() * H; }
+            else if (side == 1) { x = W - rnd.nextFloat() * 10 * K;  y = rnd.nextFloat() * H; }
+            else if (side == 2) { x = rnd.nextFloat() * W;           y = H - rnd.nextFloat() * 10 * K; }
+            else                { x = rnd.nextFloat() * W;           y = rnd.nextFloat() * 8 * K; }
+            const float rad = (2 + rnd.nextFloat() * 6) * K;
+            g.setColour (C (0xff9a968c).withAlpha (0.75f)); g.fillPath (blob ({ x, y }, rad));
+            g.setColour (C (0xff1a1714).withAlpha (0.35f)); g.strokePath (blob ({ x, y }, rad), juce::PathStrokeType (0.8f));
+        }
+        // hrđa oko kutova i vijaka, s curenjem
+        const juce::Point<float> spots[] { { 12 * K, 12 * K }, { W - 12 * K, 12 * K }, { 12 * K, H - 12 * K }, { W - 12 * K, H - 12 * K } };
+        for (const auto& sp : spots)
+            for (int k = 0; k < 4; ++k)
+            {
+                const juce::Point<float> c (sp.x + (rnd.nextFloat() - 0.5f) * 14 * K, sp.y + (rnd.nextFloat() - 0.5f) * 10 * K);
+                const float rad = (2.5f + rnd.nextFloat() * 5) * K;
+                g.setColour (C (0xff7a3e1c).withAlpha (0.55f)); g.fillPath (blob (c, rad));
+                g.setColour (C (0xff3a1c0c).withAlpha (0.5f)); g.fillPath (blob (c, rad * 0.5f));
+                g.setGradientFill (juce::ColourGradient (C (0x707a3a14), c.x, c.y, C (0x007a3a14), c.x, c.y + rad * 7, false));
+                g.fillRect (c.x - rad * 0.2f, c.y, rad * 0.4f, rad * 7);
+            }
+        // pukotine u plastici
+        for (int i = 0; i < 5; ++i)
+        {
+            juce::Point<float> q (rnd.nextFloat() * W, rnd.nextBool() ? rnd.nextFloat() * 20 * K : H - rnd.nextFloat() * 20 * K);
+            if (rnd.nextBool()) q = { rnd.nextBool() ? rnd.nextFloat() * 14 * K : W - rnd.nextFloat() * 14 * K, rnd.nextFloat() * H };
+            juce::Path crack; crack.startNewSubPath (q);
+            float ang = rnd.nextFloat() * 6.28f;
+            const int segs = 5 + rnd.nextInt (6);
+            for (int s = 0; s < segs; ++s)
+            {
+                ang += (rnd.nextFloat() - 0.5f) * 1.2f;
+                q += juce::Point<float> (std::cos (ang), std::sin (ang)) * (4 + rnd.nextFloat() * 9) * K;
+                crack.lineTo (q);
+                if (rnd.nextFloat() < 0.25f)   // ogranak
+                {
+                    juce::Path br; br.startNewSubPath (q);
+                    const float a2 = ang + (rnd.nextBool() ? 0.9f : -0.9f);
+                    br.lineTo (q + juce::Point<float> (std::cos (a2), std::sin (a2)) * (4 + rnd.nextFloat() * 8) * K);
+                    g.setColour (C (0xd0100c08)); g.strokePath (br, juce::PathStrokeType (0.8f));
+                }
+            }
+            g.setColour (C (0x60ffffff)); g.strokePath (crack, juce::PathStrokeType (0.8f), juce::AffineTransform::translation (0.8f, 0.8f));
+            g.setColour (C (0xe0100c08)); g.strokePath (crack, juce::PathStrokeType (1.1f));
+        }
+    }
+    // ogrebotine (na staklu sitnije)
+    for (int i = 0; i < (glass ? 60 : 140); ++i)
+    {
+        const float x = rnd.nextFloat() * W, y = rnd.nextFloat() * H;
+        const float len = (glass ? 4 + rnd.nextFloat() * 30 : 5 + rnd.nextFloat() * 45) * K, ang = rnd.nextFloat() * 3.14f;
+        const float x2 = x + std::cos (ang) * len, y2 = y + std::sin (ang) * len * 0.5f;
+        g.setColour (C (0xffe8e4dc).withAlpha ((glass ? 0.10f : 0.16f) + rnd.nextFloat() * 0.22f));
+        g.drawLine (x, y, x2, y2, 0.5f + rnd.nextFloat() * 0.7f);
+        if (! glass) { g.setColour (C (0x30000000)); g.drawLine (x + 0.7f, y + 0.7f, x2 + 0.7f, y2 + 0.7f, 0.5f); }
+    }
+    return img;
+}
+
 void MainComponent::renderTable()
 {
     using C = juce::Colour;
@@ -2005,17 +2114,34 @@ void MainComponent::renderTable()
     // ---- ekran i sampler ugrađeni u panel: hrđa curi ispod, oštra sjena, tamni utor ----
     auto embed = [&g, w, h, K, &rustDrip] (juce::Rectangle<float> r, float corner)
     {
-        rustDrip (r.getX() + r.getWidth() * 0.18f, r.getBottom() + 4 * K, 18 * K, 34 * K);
-        rustDrip (r.getX() + r.getWidth() * 0.82f, r.getBottom() + 4 * K, 14 * K, 30 * K);
-        juce::Path sp; sp.addRoundedRectangle (r.translated (14 * K, 18 * K), corner);
-        castShadow (g, sp, w, h, 0.72f, 5.0f * K);
-        juce::Path rim; rim.addRoundedRectangle (r.expanded (2.5f * K), corner + 2 * K);
+        rustDrip (r.getX() + r.getWidth() * 0.18f, r.getBottom() + 4 * K, 18 * K, 44 * K);
+        rustDrip (r.getX() + r.getWidth() * 0.82f, r.getBottom() + 4 * K, 14 * K, 38 * K);
+        // jaka oštra sjena udesno-dolje (sunce gore lijevo) + meki dodir uz rub
+        juce::Path sp; sp.addRoundedRectangle (r.translated (24 * K, 28 * K), corner);
+        castShadow (g, sp, w, h, 0.80f, 4.0f * K);
+        juce::Path near; near.addRoundedRectangle (r.translated (6 * K, 8 * K).expanded (2 * K), corner);
+        castShadow (g, near, w, h, 0.55f, 6.0f * K);
+        // debljina uređaja: tamna bočna strana desno i dolje (izlazi iz panela)
+        const float d = 9 * K;
+        for (int i = 6; i >= 1; --i)
+        {
+            const float t = (float) i / 6.0f;
+            juce::Path side; side.addRoundedRectangle (r.translated (d * t, d * t), corner);
+            g.setColour (C (0xff151311).interpolatedWith (C (0xff3a3632), 1.0f - t));
+            g.fillPath (side);
+        }
+        juce::Path rim; rim.addRoundedRectangle (r.expanded (2.0f * K), corner + 2 * K);
         g.setColour (C (0x90000000)); g.strokePath (rim, juce::PathStrokeType (2.0f * K));
     };
     {
         const auto f = tv.getFront();
         embed (f, 46 * f.getWidth() / 1000.0f);
         tv.paintCabinet (g, true);
+        {
+            auto tg = makeGrime (f, 46 * f.getWidth() / 1000.0f, K, 57, false);
+            g.setOpacity (1.0f);
+            g.drawImageAt (tg, juce::roundToInt (f.getX()) - 1, juce::roundToInt (f.getY()) - 1);
+        }
         // svijetli lijevi i gornji rub ekrana (sunce)
         const float corner = 46 * f.getWidth() / 1000.0f, o = 1.5f * K;
         juce::Path l;
@@ -2026,6 +2152,14 @@ void MainComponent::renderTable()
         g.setColour (C (0x90ffffff)); g.strokePath (l, juce::PathStrokeType (2.2f * K));
     }
     embed ({ p.offX, p.offY, Face::W * K, Face::H * K }, 14 * K);
+
+    // prljavština preko samplera i ekrana (crta se u paint, iznad njih)
+    samplerGrime = makeGrime ({ p.offX, p.offY, Face::W * K, Face::H * K }, 14 * K, K, 31, false);
+    {
+        const auto f = tv.getFront();
+        const float gk = f.getWidth() / 1000.0f;
+        tvGlassGrime = makeGrime ({ f.getX() + 95 * gk, f.getY() + 92 * gk, 810 * gk, 470 * gk }, 34 * gk, K, 91, true);
+    }
 }
 
 // trošenje ormarića: oljuštena boja i hrđa po rubovima, ogrebotine, prljavština i mrlje
@@ -2132,9 +2266,18 @@ void MainComponent::paint (juce::Graphics& g)
     if (! tableImage.isValid() || tableImage.getWidth() != getWidth() || tableImage.getHeight() != getHeight()) renderTable();
     g.drawImageAt (tableImage, 0, 0);
     if (g.clipRegionIntersects (fileMenuArea().expanded (400, 0).withX (0))) paintFileMenu (g);
-    if (g.clipRegionIntersects (tv.getArea())) tv.paintScreen (g, tvState());
+    if (g.clipRegionIntersects (tv.getArea()))
+    {
+        tv.paintScreen (g, tvState());
+        // prašina i ogrebotine na staklu
+        const auto f = tv.getFront();
+        const float gk = f.getWidth() / 1000.0f;
+        g.setOpacity (1.0f);
+        g.drawImageAt (tvGlassGrime, juce::roundToInt (f.getX() + 95 * gk) - 1, juce::roundToInt (f.getY() + 92 * gk) - 1);
+    }
     g.setOpacity (1.0f);
     g.drawImageTransformed (faceImage, juce::AffineTransform::scale (1.0f / physScale).translated (p.offX, p.offY));
+    g.drawImageAt (samplerGrime, juce::roundToInt (p.offX) - 1, juce::roundToInt (p.offY) - 1);   // prljavština, ogrebotine, hrđa
     // svijetli lijevi i gornji rub samplera (sunce gore lijevo)
     {
         const auto r = juce::Rectangle<float> (p.offX, p.offY, Face::W * p.K, Face::H * p.K);
