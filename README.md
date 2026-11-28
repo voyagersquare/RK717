@@ -12,7 +12,10 @@ GitHub automatski izrađuje novu verziju nakon svakog pusha na `main`. Za novo i
 
 ## FILE izbornik i projekti
 
-Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project… (`Ctrl+O`), Open Recent, Save Project (`Ctrl+S`), Save Project As… (`Ctrl+Shift+S`) i Quit (`Ctrl+Q`).
+Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project… (`Ctrl+O`), Open Recent, Save Project (`Ctrl+S`), Save Project As… (`Ctrl+Shift+S`), **Export Song (MP3 / WAV)…**, **Audio / ASIO Settings…**, **MIDI Settings…** i Quit (`Ctrl+Q`).
+- **Export Song**: cijela pjesma ili trenutni pattern u **WAV** (16 / 24 / 32-bit float, 44.1–96 kHz) ili **MP3** (128–320 kbps, 44.1 / 48 kHz, Windowsov ugrađeni enkoder), stereo ili mono, 1–8 ponavljanja, rep na kraju (0–8 s), normalizacija, naslov i izvođač (MP3). Izvoz ide u `Dokumenti\RK-717\Export`.
+- **Audio / ASIO Settings**: vrsta drivera (**ASIO** — ASIO4ALL, FlexASIO, driveri zvučnih kartica — Windows Audio ili DirectSound), izlaz, ulaz (MIC / LINE IN), frekvencija uzorkovanja, latencija.
+- **MIDI Settings**: MIDI kontroleri, MIDI kanal (ili svi) i nota za PAD 1.
 - Projekt (`.rkproj`) je jedna datoteka sa svim semplovima banaka A–D, postavkama padova, sekvencama i tempom. Spremaju se u `Dokumenti\RK-717\Projects`.
 - Kod zatvaranja programa s nespremljenim promjenama pojavi se pitanje **Save / Don't Save / Cancel**. Uz Don't Save se kod sljedećeg pokretanja vraća zadnje spremljeno stanje.
 - Naziv projekta (i `*` za nespremljene promjene) piše pokraj FILE i u naslovu prozora.
@@ -30,12 +33,15 @@ Step sekvencer (kanal 2):
 - **PLAY / STOP** (ili razmaknica), **REC** (udarci po padovima dok sekvenca svira upisuju se u najbliži korak), **CLR**, **LEN**, **BPM < >**, stranice po 16 koraka.
 - Vrijeme se računa u audio jezgri, točno na uzorak. GATE i LOOP padovi sviraju jedan korak.
 
+## PATTERN i SONG (tipke ispod padova)
+
+- **PATTERN**: kad svijetli, padovi 1–8 (u svakoj banci) biraju pattern **P1–P8** umjesto da sviraju, kao na SP-404 MK2. Sve što se nacrta u step sekvenceru sprema se u odabrani pattern; svaki pattern ima svoju duljinu (16–128 koraka). Ako sekvenca svira, novi pattern počinje kad trenutni dođe do kraja.
+- **SONG**: televizor prikazuje pjesmu s **32 mjesta**. Lijevi klik na mjesto otvara izbornik **Pattern 1–8** i **Empty**, desni klik ga prazni. PLAY svira popunjena mjesta redom i vrti pjesmu ukrug.
+
 ## Gornji red
 
 | Tipka | Funkcija |
 |---|---|
-| **AUDIO / ASIO POSTAVKE** | vrsta drivera: **ASIO** (ASIO4ALL, FlexASIO, driveri zvučnih kartica), Windows Audio ili DirectSound; izlaz, ulaz (MIC / LINE IN), frekvencija uzorkovanja, veličina međuspremnika (latencija) |
-| **MIDI POSTAVKE** | MIDI kontroleri, MIDI kanal (ili svi) i nota za PAD 1 |
 | **SNIMANJE S RAČUNALA** | kad svijetli, REC snima zvuk koji računalo reproducira (YouTube, Spotify, drugi programi…), bez kabela i virtualnih uređaja (WASAPI loopback) |
 | **UPUTE** | kratke upute |
 | **POWER** | uključivanje i isključivanje |

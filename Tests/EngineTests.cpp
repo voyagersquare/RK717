@@ -178,7 +178,7 @@ int main()
         // sekvencer: pad bez efekta zvuči isto bez obzira na efekt drugog pada
         std::array<SeqSlot, numSlots> slots; slots[1].smp = smp;
         a.setSeqSlots (slots); b.setSeqSlots (slots);
-        for (auto* en : { &a, &b }) { en->seqSetStep (1, 0, true); en->seqSetBpm (120); en->seqPlay (true); }
+        for (auto* en : { &a, &b }) { en->seqSetStep (0, 1, 0, true); en->seqSetBpm (120); en->seqPlay (true); }
         std::vector<float> zi (256, 0.0f), la (256), ra (256), lb (256), rb (256);
         double sd = 0;
         for (int k = 0; k < 60; ++k)
@@ -242,11 +242,11 @@ int main()
         std::array<SeqSlot, numSlots> slots;
         slots[0].smp = hit;
         q.setSeqSlots (slots);
-        q.seqSetLength (16);
+        q.seqSetLength (0, 16);
         q.seqSetBpm (120.0);              // šesnaestinka = 48000 * 60 / 120 / 4 = 6000 uzoraka
-        q.seqSetStep (0, 0, true);
-        q.seqSetStep (0, 2, true);
-        CHECK (q.seqGetStep (0, 2) && ! q.seqGetStep (0, 1));
+        q.seqSetStep (0, 0, 0, true);
+        q.seqSetStep (0, 0, 2, true);
+        CHECK (q.seqGetStep (0, 0, 2) && ! q.seqGetStep (0, 0, 1));
         q.seqPlay (true);
         std::vector<float> zi (64, 0.0f), l (64), r (64);
         int firstOn = -1, secondOn = -1; bool wasPlaying = false;
@@ -260,12 +260,60 @@ int main()
         CHECK (firstOn == 0);
         CHECK (secondOn >= 12000 - 64 && secondOn <= 12000);  // korak 3 = 2 × 6000 uzoraka
         // spremanje uzorka u heks i natrag
-        const auto hex = q.seqSlotToHex (0);
-        Engine q2; q2.seqSlotFromHex (0, hex);
-        CHECK (q2.seqGetStep (0, 0) && q2.seqGetStep (0, 2) && ! q2.seqGetStep (0, 3));
-        q2.seqSetStep (0, 127, true);
-        CHECK (q2.seqGetStep (0, 127) && q2.seqSlotToHex (0).length() == 32);
+        const auto hex = q.seqSlotToHex (0, 0);
+        Engine q2; q2.seqSlotFromHex (0, 0, hex);
+        CHECK (q2.seqGetStep (0, 0, 0) && q2.seqGetStep (0, 0, 2) && ! q2.seqGetStep (0, 0, 3));
+        q2.seqSetStep (0, 0, 127, true);
+        CHECK (q2.seqGetStep (0, 0, 127) && q2.seqSlotToHex (0, 0).length() == 32);
         q.seqPlay (false);
+    }
+
+    // ---- patterni i pjesma ----
+    {
+        auto hit = makeSample (sine (sr, 0.01, 1000), sr, Quality::HiFi, false, "h");
+        auto runUntil = [&] (Engine& en, int samples, std::vector<std::pair<int, int>>& starts)
+        {
+            // bilježi (uzorak, pad) kad pad počne svirati
+            std::vector<float> zi (64, 0.0f), l (64), r (64);
+            std::array<bool, numSlots> was {};
+            for (int i = 0; i < samples / 64; ++i)
+            {
+                en.processBlock (zi.data(), zi.data(), l.data(), r.data(), 64);
+                for (int sl = 0; sl < 2; ++sl) { const bool p = en.isPlaying (sl); if (p && ! was[(size_t) sl]) starts.push_back ({ i * 64, sl }); was[(size_t) sl] = p; }
+            }
+        };
+        std::array<SeqSlot, numSlots> slots; slots[0].smp = hit; slots[1].smp = hit;
+        // P1: pad 0 na koraku 1; P2: pad 1 na koraku 1; oba 16 koraka (6000 uzoraka po koraku pri 120 BPM)
+        Engine q; q.prepare (sr, 512); q.setSeqSlots (slots); q.seqSetBpm (120);
+        q.seqSetStep (0, 0, 0, true); q.seqSetStep (1, 1, 0, true);
+        CHECK (q.seqPatternHasSteps (0) && q.seqPatternHasSteps (1) && ! q.seqPatternHasSteps (2));
+        // pjesma: P2, prazno, P1  → svira P2 pa P1 (prazno se preskače), pa opet ukrug
+        q.songSetSlot (0, 1); q.songSetSlot (2, 0);
+        q.setSongMode (true);
+        q.seqPlay (true);
+        std::vector<std::pair<int, int>> st;
+        runUntil (q, 16 * 6000 * 3 + 1000, st);
+        CHECK (st.size() >= 3);
+        if (st.size() >= 3)
+        {
+            CHECK (st[0].first == 0 && st[0].second == 1);           // P2 prvi
+            CHECK (st[1].first == 96000 && st[1].second == 0);       // pa P1 nakon 16 koraka
+            CHECK (st[2].first == 192000 && st[2].second == 1);      // pa opet P2 (pjesma ukrug)
+        }
+        q.seqPlay (false);
+
+        // pattern koji se odabere dok svira mijenja se tek na kraju trenutnog patterna
+        Engine w; w.prepare (sr, 512); w.setSeqSlots (slots); w.seqSetBpm (120);
+        w.seqSetStep (0, 0, 0, true); w.seqSetStep (1, 1, 0, true);
+        w.seqSelectPattern (0);
+        w.seqPlay (true);
+        std::vector<std::pair<int, int>> st2;
+        runUntil (w, 20000, st2);
+        w.seqSelectPattern (1);
+        CHECK (w.seqQueuedPattern() == 1 && w.seqPlayingPattern() == 0);
+        runUntil (w, 96000, st2);
+        CHECK (w.seqPlayingPattern() == 1 && w.seqQueuedPattern() == -1);
+        CHECK (st2.size() >= 2 && st2.back().second == 1);
     }
 
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);

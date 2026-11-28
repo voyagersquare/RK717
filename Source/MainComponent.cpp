@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "Storage.h"
 #include "Dialogs.h"
+#include "Mp3Writer.h"
 #include <cmath>
 
 namespace rk
@@ -147,6 +148,7 @@ juce::String MainComponent::displayText()
     if (remainHeld || mode == Mode::RecStandby || mode == Mode::RecArmed) return secs (remainSec());
     if (now < ctlShowUntil) return ctlText();
     if (mode == Mode::Del || mode == Mode::DelSel) return "dEL";
+    if (patternMode) return "P" + juce::String (editPat + 1);
     if (curFx() == Fx::Time) return fmtBpm (curBpm() * timeRatioFor (knobValue()));
     return fmtBpm (curBpm());
 }
@@ -193,8 +195,16 @@ void MainComponent::updateFace()
         if ((mode == Mode::RecArmed || mode == Mode::Recording) && recTarget == sl) lit = true;
         if (mode == Mode::Del && has) lit = blinkOn;
         if (mode == Mode::DelSel && delTarget == sl) lit = std::fmod (now, 250.0) < 125.0;
+        if (patternMode && mode == Mode::Normal)
+        {
+            // PATTERN: svijetli odabrani pattern, trepće onaj koji čeka; točkica = pattern ima korake
+            s.padHas[(size_t) p] = engine.seqPatternHasSteps (p);
+            lit = p == editPat || (engine.seqQueuedPattern() == p && blinkOn);
+        }
         L[(size_t) (Pad1 + p)] = lit;
     }
+    L[BtnSong] = songMode;
+    L[BtnPattern] = patternMode;
     s.pressed = fs.pressed;
 
     // ponovno crtanje samo kad se nešto promijenilo
@@ -252,7 +262,7 @@ void MainComponent::timerCallback()
     syncSeqSlots();
     syncFx();
     const int st = engine.seqCurrentStep();
-    if (st >= 0 && seqFollow) seqPage = juce::jlimit (0, seqLen / 16 - 1, st / 16);
+    if (st >= 0 && seqFollow && engine.seqPlayingPattern() == editPat) seqPage = juce::jlimit (0, editLen() / 16 - 1, st / 16);
     if (tvPower) repaint (tv.getScreenArea());
 }
 
@@ -294,6 +304,8 @@ void MainComponent::padDown (int pad)
             return;
         default: break;
     }
+    // PATTERN: padovi 1–8 (u svakoj banci) biraju pattern P1–P8, bez zvuka
+    if (patternMode) { selectPattern (pad); return; }
     cur = pad;
     saveSoon();
     if (remainHeld) return; // CURRENT PAD: odabir pada bez zvuka
@@ -615,8 +627,6 @@ void MainComponent::syncFx()
 void MainComponent::press (Ctl c, const juce::MouseEvent* e)
 {
     if (c == PowerSwitch) { if (power) powerOff(); else powerOn(); return; }
-    if (c == SetAudio) { showAudioSettings (deviceManager, [this] { saveSettingsSoon(); }); return; }
-    if (c == SetMidi)  { showMidiSettings (*this); return; }
     if (c == SetHelp)  { showHelp(); return; }
     if (c == MemCard)  { openCardDialog(); return; }
     if (c == Mic)      { showAudioSettings (deviceManager, [this] { saveSettingsSoon(); }); return; }
@@ -650,6 +660,18 @@ void MainComponent::press (Ctl c, const juce::MouseEvent* e)
         case BtnCD: bankButton (true); break;
         case BtnHold: holdButton(); break;
         case BtnSource: sourceButton(); break;
+        case BtnPattern:
+            patternMode = ! patternMode;
+            if (patternMode) flash ("P" + juce::String (editPat + 1), 900);
+            saveSoon(); break;
+        case BtnSong:
+            songMode = ! songMode;
+            engine.setSongMode (songMode);
+            if (! songMode && ! engine.seqIsPlaying()) engine.seqSelectPattern (editPat);
+            if (songMode && ! tvPower) tvPower = true;
+            flash (songMode ? "SNG" : "PAt", 900);
+            repaint (tv.getArea());
+            saveSoon(); break;
         case SetPc: pcButton(); break;
         default: break;
     }
@@ -1131,7 +1153,27 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
     xml->setAttribute ("volume", volume); xml->setAttribute ("recLevel", recLevel);
     xml->setAttribute ("cardInserted", cardInserted); xml->setAttribute ("cardMB", cardMB);
     xml->setAttribute ("tvChannel", tvChannel);
-    xml->setAttribute ("seqLen", seqLen); xml->setAttribute ("seqBpm", seqBpm);
+    xml->setAttribute ("seqBpm", seqBpm);
+    xml->setAttribute ("editPat", editPat); xml->setAttribute ("songMode", songMode); xml->setAttribute ("patternMode", patternMode);
+    {
+        juce::StringArray sg;
+        for (int i = 0; i < 32; ++i) sg.add (juce::String (engine.songGetSlot (i)));
+        xml->setAttribute ("song", sg.joinIntoString (","));
+    }
+    for (int p = 0; p < 8; ++p)
+    {
+        auto* pe = xml->createNewChildElement ("PATTERN");
+        pe->setAttribute ("n", p + 1); pe->setAttribute ("len", engine.seqLength (p));
+        for (int sl = 0; sl < numSlots; ++sl)
+        {
+            const auto hex = engine.seqSlotToHex (p, sl);
+            if (hex.containsAnyOf ("123456789abcdefABCDEF"))
+            {
+                auto* se = pe->createNewChildElement ("S");
+                se->setAttribute ("slot", slotName (sl)); se->setAttribute ("bits", hex);
+            }
+        }
+    }
     for (int s = 0; s < numSlots; ++s)
     {
         auto* e = xml->createNewChildElement ("PAD");
@@ -1140,7 +1182,6 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
         e->setAttribute ("gate", c.gate); e->setAttribute ("loop", c.loop); e->setAttribute ("reverse", c.reverse);
         e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
         e->setAttribute ("bpm", c.bpm);
-        e->setAttribute ("seq", engine.seqSlotToHex (s));
         e->setAttribute ("fx", (int) c.fx); e->setAttribute ("fxCtl", c.fxCtl); e->setAttribute ("vol", c.vol);
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
@@ -1155,10 +1196,32 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
     volume = (float) xml.getDoubleAttribute ("volume", 0.7); recLevel = (float) xml.getDoubleAttribute ("recLevel", 0.5);
     cardInserted = xml.getBoolAttribute ("cardInserted"); cardMB = xml.getIntAttribute ("cardMB", 64);
     tvChannel = juce::jlimit (0, 1, xml.getIntAttribute ("tvChannel"));
-    seqLen = juce::jlimit (16, 128, xml.getIntAttribute ("seqLen", 16));
+    engine.seqClearAll();
+    // stari projekti (jedna sekvenca) idu u P1
+    engine.seqSetLength (0, juce::jlimit (16, 128, xml.getIntAttribute ("seqLen", 16)));
+    for (auto* pe : xml.getChildWithTagNameIterator ("PATTERN"))
+    {
+        const int p = pe->getIntAttribute ("n") - 1;
+        if (p < 0 || p >= 8) continue;
+        engine.seqSetLength (p, juce::jlimit (16, 128, pe->getIntAttribute ("len", 16)));
+        for (auto* se : pe->getChildWithTagNameIterator ("S"))
+        {
+            const auto nm = se->getStringAttribute ("slot");
+            const int sl = (nm[0] - 'A') * padsPerBank + nm.substring (1).getIntValue() - 1;
+            if (sl >= 0 && sl < numSlots) engine.seqSlotFromHex (p, sl, se->getStringAttribute ("bits"));
+        }
+    }
+    {
+        const auto sg = juce::StringArray::fromTokens (xml.getStringAttribute ("song"), ",", "");
+        for (int i = 0; i < 32; ++i) engine.songSetSlot (i, i < sg.size() ? juce::jlimit (-1, 7, sg[i].getIntValue()) : -1);
+    }
+    editPat = juce::jlimit (0, 7, xml.getIntAttribute ("editPat"));
+    songMode = xml.getBoolAttribute ("songMode"); patternMode = xml.getBoolAttribute ("patternMode");
+    engine.setSongMode (songMode);
+    engine.seqSelectPattern (editPat);
     seqBpm = xml.getDoubleAttribute ("seqBpm", xml.getDoubleAttribute ("bpm", 120));
     seqPage = 0;
-    engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
+    engine.seqSetBpm (seqBpm);
     for (auto* e : xml.getChildWithTagNameIterator ("PAD"))
     {
         const auto name = e->getStringAttribute ("slot");
@@ -1168,7 +1231,7 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         c.gate = e->getBoolAttribute ("gate"); c.loop = e->getBoolAttribute ("loop"); c.reverse = e->getBoolAttribute ("reverse");
         c.markOn = e->getBoolAttribute ("markOn"); c.markStart = e->getIntAttribute ("markStart", -1); c.markEnd = e->getIntAttribute ("markEnd", -1);
         c.bpm = e->getDoubleAttribute ("bpm");
-        engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
+        if (e->hasAttribute ("seq")) engine.seqSlotFromHex (0, s, e->getStringAttribute ("seq"));   // stari format
         c.fx = (Fx) juce::jlimit (0, 6, e->getIntAttribute ("fx"));
         c.fxCtl = (float) e->getDoubleAttribute ("fxCtl", 0.5);
         c.vol = (float) e->getDoubleAttribute ("vol", 0.8);
@@ -1202,6 +1265,11 @@ void MainComponent::saveAll()
     xml->setAttribute ("projectFile", projectFile.getFullPathName());
     xml->setAttribute ("projectDirty", projectDirty);
     xml->setAttribute ("recent", recent.toString());
+    xml->setAttribute ("exportFile", lastExport.file.getFullPathName()); xml->setAttribute ("exportMp3", lastExport.mp3);
+    xml->setAttribute ("exportRate", lastExport.sampleRate); xml->setAttribute ("exportBits", lastExport.wavBits);
+    xml->setAttribute ("exportKbps", lastExport.mp3Kbps); xml->setAttribute ("exportMono", lastExport.mono);
+    xml->setAttribute ("exportTail", lastExport.tailSec); xml->setAttribute ("exportNormalize", lastExport.normalize);
+    xml->setAttribute ("exportArtist", lastExport.artist);
     if (revertOnStart.isNotEmpty()) xml->setAttribute ("revertOnStart", revertOnStart);
     if (auto st = deviceManager.createStateXml()) xml->addChildElement (st.release());
     xml->writeTo (settingsFile());
@@ -1222,6 +1290,11 @@ void MainComponent::loadAll()
         if (xml->getStringAttribute ("projectFile").isNotEmpty()) projectFile = juce::File (xml->getStringAttribute ("projectFile"));
         projectDirty = xml->getBoolAttribute ("projectDirty");
         recent.restoreFromString (xml->getStringAttribute ("recent"));
+        if (xml->getStringAttribute ("exportFile").isNotEmpty()) lastExport.file = juce::File (xml->getStringAttribute ("exportFile"));
+        lastExport.mp3 = xml->getBoolAttribute ("exportMp3"); lastExport.sampleRate = xml->getDoubleAttribute ("exportRate", 44100);
+        lastExport.wavBits = xml->getIntAttribute ("exportBits", 24); lastExport.mp3Kbps = xml->getIntAttribute ("exportKbps", 320);
+        lastExport.mono = xml->getBoolAttribute ("exportMono"); lastExport.tailSec = xml->getDoubleAttribute ("exportTail", 2.0);
+        lastExport.normalize = xml->getBoolAttribute ("exportNormalize"); lastExport.artist = xml->getStringAttribute ("exportArtist");
         revertOnStart = xml->getStringAttribute ("revertOnStart");
     }
     // MIDI ulazi: zapamćeni, a prvi put svi dostupni
@@ -1265,6 +1338,11 @@ void MainComponent::showFileMenu()
     m.addItem (3, "Save Project");
     m.addItem (4, juce::String (juce::CharPointer_UTF8 ("Save Project As\xe2\x80\xa6")));
     m.addSeparator();
+    m.addItem (8, juce::String (juce::CharPointer_UTF8 ("Export Song (MP3 / WAV)\xe2\x80\xa6")));
+    m.addSeparator();
+    m.addItem (6, juce::String (juce::CharPointer_UTF8 ("Audio / ASIO Settings\xe2\x80\xa6")));
+    m.addItem (7, juce::String (juce::CharPointer_UTF8 ("MIDI Settings\xe2\x80\xa6")));
+    m.addSeparator();
     m.addItem (5, "Quit");
     const auto area = localAreaToGlobal (fileMenuArea());
     m.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (area), [this] (int r)
@@ -1274,6 +1352,9 @@ void MainComponent::showFileMenu()
         else if (r == 3) saveProject (false, nullptr);
         else if (r == 4) saveProject (true, nullptr);
         else if (r == 5) juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        else if (r == 6) showAudioSettings (deviceManager, [this] { saveSettingsSoon(); });
+        else if (r == 7) showMidiSettings (*this);
+        else if (r == 8) showExport();
         else if (r == 99) { recent.clear(); saveSettingsSoon(); }
         else if (r >= 100)
         {
@@ -1313,9 +1394,11 @@ void MainComponent::clearProject()
     engine.stopAll();
     stopPreview();
     for (int s = 0; s < numSlots; ++s) { removeSample (s); cfg[(size_t) s] = {}; }
-    engine.seqClear();
-    seqLen = 16; seqBpm = 120; seqPage = 0; seqRec = false;
-    engine.seqSetLength (seqLen); engine.seqSetBpm (seqBpm);
+    engine.seqClearAll();
+    seqBpm = 120; seqPage = 0; seqRec = false;
+    editPat = 0; songMode = false; patternMode = false;
+    engine.setSongMode (false); engine.seqSelectPattern (0);
+    engine.seqSetBpm (seqBpm);
     bank = 0; lastInt = 0; lastCard = 2; cur = 0;
     hold = false;
     mode = Mode::Normal;
@@ -1679,7 +1762,12 @@ TvState MainComponent::tvState()
                + "   VOL " + juce::String (juce::roundToInt (c.vol * 99))
                + (c.fx != Fx::None ? "   FX " + juce::String (juce::StringArray { "", "PITCH", "TIME", "DELAY", "FILTER 1", "FILTER 2", "RING MOD" }[(int) c.fx]) : juce::String());
     }
-    t.len = seqLen; t.page = seqPage; t.curStep = engine.seqCurrentStep();
+    t.len = editLen(); t.page = seqPage;
+    t.curStep = engine.seqPlayingPattern() == editPat ? engine.seqCurrentStep() : -1;
+    t.editPat = editPat; t.playPat = engine.seqPlayingPattern(); t.queuedPat = engine.seqQueuedPattern();
+    t.songMode = songMode; t.songPos = engine.songPosition();
+    for (int i = 0; i < 32; ++i) t.song[(size_t) i] = engine.songGetSlot (i);
+    for (int p = 0; p < 8; ++p) { t.patLen[(size_t) p] = engine.seqLength (p); t.patHas[(size_t) p] = engine.seqPatternHasSteps (p); }
     t.playing = engine.seqIsPlaying(); t.rec = seqRec; t.bpm = seqBpm;
     t.bank = (char) ('A' + bank); t.curRow = cur;
     for (int r = 0; r < 8; ++r)
@@ -1689,7 +1777,8 @@ TvState MainComponent::tvState()
         t.rowNames[(size_t) r] = sm != nullptr ? sm->name : juce::String ("-");
     }
     const int b = bank;
-    t.getStep = [this, b] (int row, int step) { return engine.seqGetStep (b * padsPerBank + row, step); };
+    const int ep = editPat;
+    t.getStep = [this, b, ep] (int row, int step) { return engine.seqGetStep (ep, b * padsPerBank + row, step); };
     if (nowMs() < tvOsdUntil) { t.osd = tvOsd; t.osdLevel = tvOsdLevel; }
     return t;
 }
@@ -1704,12 +1793,183 @@ void MainComponent::seqTogglePlay()
     if (! power) return;
     syncSeqSlots();
     engine.seqSetBpm (seqBpm);
-    engine.seqSetLength (seqLen);
+    engine.setSongMode (songMode);
+    if (! engine.seqIsPlaying() && ! songMode) engine.seqSelectPattern (editPat);
     engine.seqPlay (! engine.seqIsPlaying());
     seqFollow = true;
 }
 
-void MainComponent::syncSeqSlots()
+// ---------------- izvoz pjesme / patterna u WAV ili MP3 ----------------
+namespace
+{
+/** Izrada zvuka izvan stvarnog vremena u vlastitom primjerku audio jezgre (s trakom napretka). */
+struct ExportJob : public juce::ThreadWithProgressWindow
+{
+    ExportJob (std::unique_ptr<Engine> e, ExportSettings s, juce::int64 seqSamples, juce::int64 tailSamples)
+        : juce::ThreadWithProgressWindow ("RK-717 - Export", true, true), eng (std::move (e)), es (std::move (s)),
+          seqLen (seqSamples), tailLen (tailSamples) {}
+
+    void run() override
+    {
+        const juce::int64 total = seqLen + tailLen;
+        if (total <= 0 || total > (juce::int64) es.sampleRate * 60 * 60) { error = "Duljina izvoza nije ispravna."; return; }
+        juce::AudioBuffer<float> out (2, (int) total);
+        std::vector<float> zi (512, 0.0f);
+        setStatusMessage (juce::String (juce::CharPointer_UTF8 ("Izrada zvuka…")));
+        juce::int64 pos = 0;
+        bool stopped = false;
+        while (pos < total)
+        {
+            if (threadShouldExit()) { error = "cancel"; return; }
+            if (! stopped && pos >= seqLen) { eng->seqPlay (false); stopped = true; }   // na kraju samo rep
+            int n = (int) juce::jmin ((juce::int64) 512, total - pos);
+            if (! stopped) n = (int) juce::jmin ((juce::int64) n, seqLen - pos);
+            eng->processBlock (zi.data(), zi.data(), out.getWritePointer (0, (int) pos), out.getWritePointer (1, (int) pos), n);
+            pos += n;
+            setProgress (0.85 * (double) pos / (double) total);
+        }
+        if (es.mono)
+        {
+            out.addFrom (0, 0, out, 1, 0, out.getNumSamples());
+            out.applyGain (0, 0, out.getNumSamples(), 0.5f);
+            out.setSize (1, out.getNumSamples(), true);
+        }
+        if (es.normalize)
+        {
+            const float pk = out.getMagnitude (0, out.getNumSamples());
+            if (pk > 1e-6f) out.applyGain (0.966f / pk);   // -0.3 dB
+        }
+        setStatusMessage (es.mp3 ? "MP3..." : "WAV...");
+        setProgress (0.9);
+        es.file.getParentDirectory().createDirectory();
+        if (es.mp3)
+        {
+            juce::String err;
+            if (! Mp3Writer::write (es.file, out, es.sampleRate, es.mp3Kbps, es.title, es.artist, err)) error = err;
+        }
+        else if (! writeWav (es.file, out, es.sampleRate, es.wavBits))
+            error = juce::String (juce::CharPointer_UTF8 ("WAV datoteka se ne može zapisati."));
+        seconds = (double) total / es.sampleRate;
+        setProgress (1.0);
+    }
+
+    void threadComplete (bool cancelled) override
+    {
+        if (cancelled || error == "cancel")
+            es.file.deleteFile();
+        else if (error.isNotEmpty())
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "RK-717", juce::String (juce::CharPointer_UTF8 ("Izvoz nije uspio: ")) + error);
+        else
+        {
+            const auto f = es.file;
+            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::InfoIcon, "RK-717",
+                juce::String (juce::CharPointer_UTF8 ("Izvezeno: ")) + f.getFileName() + "\n" + juce::String ((int) seconds / 60) + ":" + juce::String ((int) seconds % 60).paddedLeft ('0', 2)
+                    + "   " + juce::String (f.getSize() / 1048576.0, 1) + " MB",
+                juce::String (juce::CharPointer_UTF8 ("Prikaži u mapi")), "OK", nullptr,
+                juce::ModalCallbackFunction::create ([f] (int r) { if (r == 1) f.revealToUser(); }));
+        }
+        juce::MessageManager::callAsync ([this] { delete this; });
+    }
+
+    std::unique_ptr<Engine> eng;
+    ExportSettings es;
+    juce::int64 seqLen, tailLen;
+    juce::String error;
+    double seconds = 0;
+};
+} // namespace
+
+void MainComponent::showExport()
+{
+    bool songHas = false;
+    for (int i = 0; i < 32; ++i) songHas = songHas || engine.songGetSlot (i) >= 0;
+    ExportSettings d = lastExport;
+    d.wholeSong = songHas && (lastExport.file == juce::File() ? songMode || songHas : lastExport.wholeSong);
+    if (d.file == juce::File())
+    {
+        auto dir = dataDir().getChildFile ("Export");
+        d.file = dir.getChildFile (projectName() + ".wav");
+        d.title = projectName();
+    }
+    else d.file = d.file.getParentDirectory().getChildFile (projectName() + (d.mp3 ? ".mp3" : ".wav"));
+
+    // trajanje: zbroj patterna u pjesmi (ili jedan pattern) × ponavljanja + rep
+    auto steps = [this] (bool whole)
+    {
+        int st = 0;
+        if (whole) { for (int i = 0; i < 32; ++i) if (engine.songGetSlot (i) >= 0) st += engine.seqLength (engine.songGetSlot (i)); }
+        else st = engine.seqLength (editPat);
+        return st;
+    };
+    auto lengthSec = [this, steps] (const ExportSettings& es)
+    {
+        return steps (es.wholeSong) * 60.0 / seqBpm / 4.0 * es.repeats + es.tailSec;
+    };
+    showExportDialog (d, Mp3Writer::isAvailable(), editPat, songHas, lengthSec, [this, steps] (const ExportSettings& es)
+    {
+        lastExport = es;
+        saveSettingsSoon();
+        const int st = steps (es.wholeSong);
+        if (st <= 0) { juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "RK-717", juce::String (juce::CharPointer_UTF8 ("Nema ništa za izvoz."))); return; }
+        // kopija stanja u zaseban primjerak audio jezgre na odabranoj frekvenciji
+        auto off = std::make_unique<Engine>();
+        off->prepare (es.sampleRate, 512);
+        off->setVolume (volume * volume * 1.4f);
+        for (int s = 0; s < numSlots; ++s)
+        {
+            off->setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
+            off->setSlotGain (s, padGain (cfg[(size_t) s].vol));
+        }
+        off->setSeqSlots (makeSeqSlots());
+        for (int p = 0; p < 8; ++p)
+        {
+            off->seqSetLength (p, engine.seqLength (p));
+            for (int s = 0; s < numSlots; ++s) off->seqSlotFromHex (p, s, engine.seqSlotToHex (p, s));
+        }
+        for (int i = 0; i < 32; ++i) off->songSetSlot (i, engine.songGetSlot (i));
+        off->seqSetBpm (seqBpm);
+        off->setSongMode (es.wholeSong);
+        if (! es.wholeSong) off->seqSelectPattern (editPat);
+        off->seqPlay (true);
+        const double spb = es.sampleRate * 60.0 / seqBpm / 4.0;
+        const auto seqSamples = (juce::int64) std::llround (st * spb * es.repeats);
+        const auto tailSamples = (juce::int64) std::llround (es.tailSec * es.sampleRate);
+        (new ExportJob (std::move (off), es, seqSamples, tailSamples))->launchThread();
+    });
+}
+
+void MainComponent::selectPattern (int pat)
+{
+    editPat = juce::jlimit (0, 7, pat);
+    seqPage = 0;
+    seqFollow = true;
+    if (! songMode) engine.seqSelectPattern (editPat);   // dok svira: mijenja se na kraju patterna
+    flash ("P" + juce::String (editPat + 1), 900);
+    saveSoon();
+}
+
+// lijevi klik na mjesto u pjesmi: izbor patterna P1–P8 (kao u Rezalici)
+void MainComponent::showSongSlotMenu (int i)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Song " + juce::String (i + 1).paddedLeft ('0', 2));
+    for (int p = 0; p < 8; ++p)
+        m.addColouredItem (p + 1, "Pattern " + juce::String (p + 1) + ":   P" + juce::String (p + 1) + "   (" + juce::String (engine.seqLength (p)) + " steps)"
+                                    + (engine.seqPatternHasSteps (p) ? juce::String() : juce::String ("   - prazan")),
+                           Tv::patternColour (p), true, engine.songGetSlot (i) == p);
+    m.addSeparator();
+    m.addItem (100, "Empty", true, engine.songGetSlot (i) < 0);
+    m.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [this, i] (int r)
+    {
+        if (r >= 1 && r <= 8) engine.songSetSlot (i, r - 1);
+        else if (r == 100) engine.songSetSlot (i, -1);
+        else return;
+        saveSoon();
+        repaint (tv.getArea());
+    });
+}
+
+std::array<SeqSlot, numSlots> MainComponent::makeSeqSlots() const
 {
     std::array<SeqSlot, numSlots> a;
     for (int s = 0; s < numSlots; ++s)
@@ -1721,14 +1981,19 @@ void MainComponent::syncSeqSlots()
         x.opts.loop = c.loop; x.opts.reverse = c.reverse;
         x.gated = c.gate || c.loop;
     }
-    engine.setSeqSlots (a);
+    return a;
+}
+
+void MainComponent::syncSeqSlots()
+{
+    engine.setSeqSlots (makeSeqSlots());
 }
 
 bool MainComponent::handleTv (const juce::MouseEvent& e)
 {
     if (! tv.getArea().contains (e.getPosition())) return false;
     int a = -1, b = -1;
-    const auto hit = tv.hitTest (e.position, tvChannel, a, b);
+    const auto hit = tv.hitTest (e.position, tvChannel, songMode, a, b);
     if (hit == TvHit::None) return tv.getFront().contains (e.position);
     if (hit == TvHit::Power || hit == TvHit::Standby) { tvPower = ! tvPower; saveSettingsSoon(); repaint (tv.getArea()); return true; }
     if (! tvPower) return true;
@@ -1746,26 +2011,42 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
         case TvHit::SeqPlay: seqTogglePlay(); break;
         case TvHit::SeqRec: seqRec = ! seqRec; break;
         case TvHit::SeqClear:
-            juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
-                juce::String (juce::CharPointer_UTF8 ("Obrisati sve korake u banci ")) + juce::String::charToString ((juce::juce_wchar) ('A' + bank)) + "?",
-                juce::String (juce::CharPointer_UTF8 ("Obriši")), "Odustani", nullptr,
-                juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) { for (int p = 0; p < 8; ++p) engine.seqClearSlot (slotOf (p)); saveSoon(); } }));
+            if (songMode)
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+                    juce::String (juce::CharPointer_UTF8 ("Obrisati cijelu pjesmu (svih 32 mjesta)?")),
+                    juce::String (juce::CharPointer_UTF8 ("Obriši")), "Odustani", nullptr,
+                    juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) { for (int i = 0; i < 32; ++i) engine.songSetSlot (i, -1); saveSoon(); } }));
+            else
+                juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "RK-717",
+                    juce::String (juce::CharPointer_UTF8 ("Obrisati korake banke ")) + juce::String::charToString ((juce::juce_wchar) ('A' + bank))
+                        + " u patternu P" + juce::String (editPat + 1) + "?",
+                    juce::String (juce::CharPointer_UTF8 ("Obriši")), "Odustani", nullptr,
+                    juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) { for (int p = 0; p < 8; ++p) engine.seqClearSlot (editPat, slotOf (p)); saveSoon(); } }));
             break;
         case TvHit::SeqLen:
-            seqLen = seqLen >= 128 ? 16 : seqLen * 2;
-            engine.seqSetLength (seqLen);
-            seqPage = juce::jmin (seqPage, seqLen / 16 - 1);
+        {
+            const int len = editLen() >= 128 ? 16 : editLen() * 2;
+            engine.seqSetLength (editPat, len);
+            seqPage = juce::jmin (seqPage, len / 16 - 1);
             saveSoon(); break;
+        }
+        case TvHit::SongSlot:
+            if (a >= 0 && a < 32)
+            {
+                if (e.mods.isPopupMenu()) { engine.songSetSlot (a, -1); saveSoon(); }
+                else showSongSlotMenu (a);
+            }
+            break;
         case TvHit::SeqBpmDown: case TvHit::SeqBpmUp:
             setCurBpm (seqBpm + (hit == TvHit::SeqBpmUp ? 1.0 : -1.0) * (e.mods.isShiftDown() ? 0.1 : 1.0));
             break;
         case TvHit::SeqPagePrev: seqPage = juce::jmax (0, seqPage - 1); seqFollow = false; break;
-        case TvHit::SeqPageNext: seqPage = juce::jmin (seqLen / 16 - 1, seqPage + 1); seqFollow = false; break;
-        case TvHit::SeqPage: if (a >= 0 && a < seqLen / 16) { seqPage = a; seqFollow = false; } break;
+        case TvHit::SeqPageNext: seqPage = juce::jmin (editLen() / 16 - 1, seqPage + 1); seqFollow = false; break;
+        case TvHit::SeqPage: if (a >= 0 && a < editLen() / 16) { seqPage = a; seqFollow = false; } break;
         case TvHit::SeqCell:
         {
             const int slot = slotOf (a), step = seqPage * 16 + b;
-            if (step < seqLen) engine.seqSetStep (slot, step, ! engine.seqGetStep (slot, step));
+            if (step < editLen()) engine.seqSetStep (editPat, slot, step, ! engine.seqGetStep (editPat, slot, step));
             cur = a;
             saveSoon(); break;
         }

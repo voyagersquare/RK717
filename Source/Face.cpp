@@ -68,7 +68,9 @@ Face::Face()
 {
     auto set = [this] (Ctl c, float x, float y, float w, float h) { rects[(size_t) c] = { x, y, w, h }; };
     // gornji red: postavke
-    set (SetAudio, 22, 7, 58, 14); set (SetMidi, 92, 7, 58, 14); set (SetPc, 162, 7, 58, 14); set (SetHelp, 232, 7, 58, 14);
+    set (SetPc, 22, 7, 58, 14); set (SetHelp, 92, 7, 58, 14);
+    // ispod padova: SONG i PATTERN (iste tipke kao gornje)
+    set (BtnSong, 56, 594, 62, 15); set (BtnPattern, 318, 594, 62, 15);
     set (PowerSwitch, 360, 8, 34, 11);
     // potenciometri
     set (KnobVolume, 54, 102, 54, 54);
@@ -392,12 +394,11 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     const auto red = col::red;
 
     // ---- gornji red: postavke + POWER ----
-    paintButton (g, SetAudio, {}, 3, s); paintButton (g, SetMidi, {}, 3, s);
     paintButton (g, SetPc, {}, 3, s);    paintButton (g, SetHelp, {}, 3, s);
-    const char* setLbl[] { "AUDIO / ASIO\nPOSTAVKE", "MIDI\nPOSTAVKE", "SNIMANJE\nS RA\xc4\x8c" "UNALA", "UPUTE" };
-    for (int i = 0; i < 4; ++i)
+    const char* setLbl[] { "SNIMANJE\nS RA\xc4\x8c" "UNALA", "UPUTE" };
+    for (int i = 0; i < 2; ++i)
     {
-        auto r = rects[(size_t) (SetAudio + i)];
+        auto r = rects[(size_t) (SetPc + i)];
         text (g, juce::CharPointer_UTF8 (setLbl[i]), R (r.getX() - 9, r.getBottom() + 2, r.getWidth() + 18, 21), 9.5f, red, juce::Justification::centredTop);
     }
     {
@@ -550,6 +551,9 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
     paintButton (g, BtnSource, "SOURCE", 4, s, 11.0f);
 
     // ---- donji rub ----
+    paintButton (g, BtnSong, {}, 3, s); paintButton (g, BtnPattern, {}, 3, s);
+    text (g, "SONG", R (rects[BtnSong].getX() - 10, rects[BtnSong].getBottom() + 4, rects[BtnSong].getWidth() + 20, 11), 9.5f, red);
+    text (g, "PATTERN", R (rects[BtnPattern].getX() - 10, rects[BtnPattern].getBottom() + 4, rects[BtnPattern].getWidth() + 20, 11), 9.5f, red);
     text (g, "MEMORY CARD", R (190, 598, 120, 11), 9.0f, red);
     juce::Path tri; tri.addTriangle (245, 611, 255, 611, 250, 617);
     g.setColour (red); g.fillPath (tri);

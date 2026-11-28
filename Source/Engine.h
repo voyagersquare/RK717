@@ -101,23 +101,37 @@ public:
     bool isComputerInput() const { return pcInput.load(); }
     juce::String getComputerInputError() const { return loopback.getLastError(); }
 
-    // ---- step sekvencer (vrijeme se broji u audio niti, točno na uzorak) ----
+    // ---- step sekvencer: 8 patterna (P1–P8) i pjesma od 32 mjesta ----
+    // (vrijeme se broji u audio niti, točno na uzorak)
     void setSeqSlots (const std::array<SeqSlot, numSlots>& slots);
-    void seqSetStep (int slot, int step, bool on);
-    bool seqGetStep (int slot, int step) const;
-    void seqClear();
-    void seqClearSlot (int slot);
-    void seqSetLength (int steps) { seqLen.store (juce::jlimit (1, maxSeqSteps, steps)); }
-    int seqLength() const { return seqLen.load(); }
+    void seqSetStep (int pat, int slot, int step, bool on);
+    bool seqGetStep (int pat, int slot, int step) const;
+    bool seqPatternHasSteps (int pat) const;
+    void seqClearPattern (int pat);
+    void seqClearSlot (int pat, int slot);
+    void seqClearAll();
+    void seqSetLength (int pat, int steps) { patLen[(size_t) pat].store (juce::jlimit (1, maxSeqSteps, steps)); }
+    int seqLength (int pat) const { return patLen[(size_t) pat].load(); }
     void seqSetBpm (double b) { seqBpm.store (b); }
+    /** pattern koji svira kad pjesma nije uključena; dok svira, mijenja se na kraju trenutnog patterna */
+    void seqSelectPattern (int pat);
+    int seqPlayingPattern() const { return playPat.load(); }
+    int seqQueuedPattern() const { return queuedPat.load(); }
+    /** pjesma: 32 mjesta s patternom 0–7 ili -1 (prazno) */
+    void songSetSlot (int i, int pat) { song[(size_t) i].store (pat); }
+    int songGetSlot (int i) const { return song[(size_t) i].load(); }
+    void setSongMode (bool on) { songMode.store (on); }
+    bool isSongMode() const { return songMode.load(); }
+    /** mjesto u pjesmi koje svira (-1 = ne svira pjesma) */
+    int songPosition() const { return seqRunning.load() && songMode.load() ? songPos.load() : -1; }
     void seqPlay (bool on);
     bool seqIsPlaying() const { return seqRunning.load(); }
     /** korak koji upravo svira (-1 = stoji) */
     int seqCurrentStep() const { return seqRunning.load() ? seqCur.load() : -1; }
-    /** Snimanje udarca: upisuje se u najbliži korak (udarac je već odsviran, pa se taj korak ne ponavlja odmah). */
+    /** Snimanje udarca u pattern koji svira: upisuje se u najbliži korak. */
     void seqRecordHit (int slot);
-    juce::String seqSlotToHex (int slot) const;
-    void seqSlotFromHex (int slot, const juce::String& hex);
+    juce::String seqSlotToHex (int pat, int slot) const;
+    void seqSlotFromHex (int pat, int slot, const juce::String& hex);
 
     void startRecording();
     /** Zaustavlja snimanje i vraća snimljeno (stereo) i frekvenciju uzorkovanja. */
@@ -197,15 +211,20 @@ private:
     double recRate = 44100.0;
 
     // sekvencer
+    static constexpr int numPatterns = 8, songLen = 32;
     std::array<SeqSlot, numSlots> seqSlots;
-    std::array<std::array<std::atomic<juce::uint64>, 2>, numSlots> seqBits;
+    std::array<std::array<std::array<std::atomic<juce::uint64>, 2>, numSlots>, numPatterns> seqBits;
+    std::array<std::atomic<int>, numPatterns> patLen;
+    std::array<std::atomic<int>, songLen> song;
     std::array<std::atomic<int>, numSlots> seqSkip; // korak koji se preskače jednom (snimljeni udarac)
-    std::atomic<int> seqLen { 16 }, seqCur { 0 };
+    std::atomic<int> seqCur { 0 }, playPat { 0 }, queuedPat { -1 }, songPos { 0 };
     std::atomic<float> seqFrac { 0.0f };
     std::atomic<double> seqBpm { 120.0 };
-    std::atomic<bool> seqRunning { false }, seqRestart { false };
+    std::atomic<bool> seqRunning { false }, seqRestart { false }, songMode { false };
     double seqCountdown = 0;
     int seqNext = 0;
+    bool seqFirst = true;
+    int nextSongSlot (int from) const;
 
     LoopbackCapture loopback;
 };

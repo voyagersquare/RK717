@@ -25,6 +25,13 @@ struct TvState
     std::array<juce::String, 8> rowNames;
     std::array<bool, 8> rowHas {};
     std::function<bool (int row, int step)> getStep;
+    // patterni i pjesma
+    int editPat = 0, playPat = 0, queuedPat = -1;
+    bool songMode = false;
+    std::array<int, 32> song {};
+    int songPos = -1;
+    std::array<int, 8> patLen {};
+    std::array<bool, 8> patHas {};
     // OSD (npr. VOLUME traka)
     juce::String osd;
     float osdLevel = -1;
@@ -33,7 +40,8 @@ struct TvState
 enum class TvHit
 {
     None, Power, Menu, VolDown, VolUp, ChDown, ChUp, Standby,
-    SeqPlay, SeqRec, SeqClear, SeqLen, SeqBpmDown, SeqBpmUp, SeqPagePrev, SeqPageNext, SeqCell, SeqRow, SeqPage
+    SeqPlay, SeqRec, SeqClear, SeqLen, SeqBpmDown, SeqBpmUp, SeqPagePrev, SeqPageNext, SeqCell, SeqRow, SeqPage,
+    SongSlot
 };
 
 class Tv
@@ -52,7 +60,9 @@ public:
     /** ekran (sadržaj, sjaj stakla) i lampica */
     void paintScreen (juce::Graphics& g, const TvState& s);
 
-    TvHit hitTest (juce::Point<float> p, int channel, int& a, int& b) const;
+    TvHit hitTest (juce::Point<float> p, int channel, bool songMode, int& a, int& b) const;
+    /** boja patterna P1–P8 (ista na televizoru i u izborniku) */
+    static juce::Colour patternColour (int pat);
 
 private:
     juce::Point<float> pt (float x, float y) const { return { fr.getX() + x * k(), fr.getY() + y * k() }; }
@@ -62,6 +72,7 @@ private:
 
     void paintWave (juce::Graphics& g, const TvState& s, juce::Rectangle<float> scr);
     void paintSeq (juce::Graphics& g, const TvState& s, juce::Rectangle<float> scr);
+    void paintSong (juce::Graphics& g, const TvState& s, juce::Rectangle<float> scr);
 
     juce::Rectangle<float> fr { 0, 0, 1000, 660 };
 

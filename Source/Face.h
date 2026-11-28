@@ -16,7 +16,8 @@ enum Ctl
     Pad1, Pad2, Pad3, Pad4, Pad5, Pad6, Pad7, Pad8,
     BtnHold, BtnSource,
     MemCard, Mic,
-    SetAudio, SetMidi, SetPc, SetHelp, PowerSwitch,
+    SetPc, SetHelp, PowerSwitch,
+    BtnSong, BtnPattern,
     CtlCount
 };
 

@@ -181,10 +181,14 @@ FILE (gore lijevo na stolu)
   Kod zatvaranja programa s nespremljenim promjenama pojavi se pitanje Save / Don't Save / Cancel.
   Don't Save: kod sljedećeg pokretanja vraća se zadnje spremljeno stanje projekta.
 
+  Export Song (MP3 / WAV)… — izvoz cijele pjesme ili trenutnog patterna: WAV (16/24/32-bit float,
+     44.1–96 kHz) ili MP3 (128–320 kbps, 44.1/48 kHz), stereo/mono, ponavljanja, rep na kraju,
+     normalizacija, naslov i izvođač. Datoteke idu u Dokumenti\RK-717\Export.
+  Audio / ASIO Settings… — izlazni i ulazni uređaj, vrsta drivera (ASIO, Windows Audio,
+     DirectSound), frekvencija uzorkovanja i veličina međuspremnika (latencija).
+  MIDI Settings… — MIDI kontroleri, MIDI kanal i nota za PAD 1.
+
 GORNJI RED
-  AUDIO / ASIO POSTAVKE — izlazni i ulazni uređaj, vrsta drivera (ASIO, Windows Audio, DirectSound),
-                          frekvencija uzorkovanja i veličina međuspremnika (latencija).
-  MIDI POSTAVKE         — MIDI kontroleri, MIDI kanal i nota za PAD 1.
   SNIMANJE S RAČUNALA   — kad svijetli, REC snima zvuk koji računalo reproducira
                           (YouTube, Spotify, drugi programi…) umjesto MIC / LINE IN ulaza.
   UPUTE                 — ovaj prozor.
@@ -265,6 +269,19 @@ STEP SEKVENCER (kanal 2)
   GATE i LOOP padovi u sekvenci sviraju jedan korak; ostali do kraja sempla.
   Sekvenca se sprema automatski.
 
+PATTERN (tipka ispod padova)
+  Kad svijetli, padovi 1–8 (u svakoj banci) biraju pattern P1–P8 umjesto da sviraju —
+  kao na SP-404 MK2. Odabrani pattern svijetli, a sve što se nacrta u step sekvenceru
+  (kanal 2) sprema se u njega. Svaki pattern ima svoju duljinu (LEN 16–128).
+  Točkica na padu = pattern ima korake. Ako sekvenca svira, novi pattern počinje kad
+  trenutni dođe do kraja (pad trepće dok čeka). Isključi PATTERN da padovi opet sviraju.
+
+SONG (tipka ispod padova)
+  Kad svijetli, televizor prikazuje pjesmu: 32 mjesta za patterne.
+  Lijevi klik na mjesto: izbornik Pattern 1–8 (P1–P8) i Empty. Desni klik: prazno.
+  PLAY (ili razmaknica) svira popunjena mjesta redom (prazna se preskaču) i vrti pjesmu ukrug.
+  CLR briše pjesmu. Isključi SONG za povratak na uređivanje patterna.
+
 TIPKOVNICA
   1–8 padovi · R REC · M MARK · H HOLD · S SOURCE · T TAP · P snimanje s računala
   Razmaknica PLAY/STOP sekvencera · Ctrl+C Copy PAD · Ctrl+V Paste PAD · F1–F6 efekti · Esc CANCEL · Del DEL · Tab A/B · Shift+Tab C/D · Q (drži) REMAIN · ↑/↓ BPM
@@ -284,6 +301,177 @@ void showHelp()
     ed->setText (u8 (helpText));
     ed->setSize (760, 620);
     launch (ed, u8 ("RK-717 — upute"), w);
+}
+
+// ------------------------------------------------------------------------------------------
+// IZVOZ PJESME (WAV / MP3)
+struct ExportDialog : public juce::Component
+{
+    ExportDialog (const ExportSettings& d, bool mp3Ok, int editPat, bool songOk,
+                  std::function<double (const ExportSettings&)> len, std::function<void (const ExportSettings&)> cb)
+        : es (d), mp3Available (mp3Ok), lengthSec (std::move (len)), onExport (std::move (cb))
+    {
+        auto label = [this] (juce::Label& l, const juce::String& t) { l.setText (t, juce::dontSendNotification); l.setJustificationType (juce::Justification::centredRight); addAndMakeVisible (l); };
+        label (lWhat, u8 ("Izvoz")); label (lFormat, "Format"); label (lFile, u8 ("Datoteka")); label (lRate, u8 ("Frekvencija"));
+        label (lBits, "WAV"); label (lKbps, "MP3"); label (lCh, u8 ("Kanali")); label (lRep, u8 ("Ponavljanja")); label (lTail, u8 ("Rep na kraju"));
+        label (lTitle, u8 ("Naslov")); label (lArtist, u8 ("Izvođač"));
+
+        what.addItem (u8 ("Cijela pjesma (SONG)"), 1);
+        what.addItem (u8 ("Trenutni pattern P") + juce::String (editPat + 1), 2);
+        what.setItemEnabled (1, songOk);
+        what.setSelectedId (es.wholeSong && songOk ? 1 : 2, juce::dontSendNotification);
+        format.addItem (u8 ("WAV (nekomprimirano)"), 1);
+        format.addItem (mp3Available ? u8 ("MP3") : u8 ("MP3 (samo u Windows verziji)"), 2);
+        format.setItemEnabled (2, mp3Available);
+        format.setSelectedId (es.mp3 && mp3Available ? 2 : 1, juce::dontSendNotification);
+        for (int sr : { 44100, 48000, 88200, 96000 }) rate.addItem (juce::String (sr) + " Hz", sr);
+        rate.setSelectedId ((int) es.sampleRate, juce::dontSendNotification);
+        bits.addItem ("16-bit", 16); bits.addItem ("24-bit", 24); bits.addItem ("32-bit float", 32);
+        bits.setSelectedId (es.wavBits, juce::dontSendNotification);
+        for (int k : { 128, 160, 192, 224, 256, 320 }) kbps.addItem (juce::String (k) + " kbps (CBR)", k);
+        kbps.setSelectedId (es.mp3Kbps, juce::dontSendNotification);
+        channels.addItem ("Stereo", 1); channels.addItem ("Mono", 2);
+        channels.setSelectedId (es.mono ? 2 : 1, juce::dontSendNotification);
+        for (int r = 1; r <= 8; ++r) repeats.addItem (juce::String (r) + "x", r);
+        repeats.setSelectedId (es.repeats, juce::dontSendNotification);
+        for (int t : { 0, 1, 2, 4, 8 }) tail.addItem (juce::String (t) + " s", t + 1);
+        tail.setSelectedId ((int) es.tailSec + 1, juce::dontSendNotification);
+        normalize.setButtonText (u8 ("Normaliziraj (vrh na -0.3 dB)"));
+        normalize.setToggleState (es.normalize, juce::dontSendNotification);
+        fileEd.setText (es.file.getFullPathName(), false);
+        title.setText (es.title, false); artist.setText (es.artist, false);
+        browse.setButtonText (u8 ("Odaberi…"));
+        browse.onClick = [this] { chooseFile(); };
+        exportBtn.setButtonText ("Export");
+        cancelBtn.setButtonText ("Cancel");
+        exportBtn.onClick = [this] { doExport(); };
+        cancelBtn.onClick = [this] { close(); };
+        info.setColour (juce::Label::textColourId, juce::Colour (0xffaaaaaa));
+        for (auto* c : std::initializer_list<juce::Component*> { &what, &format, &rate, &bits, &kbps, &channels, &repeats, &tail, &normalize, &fileEd, &browse, &title, &artist, &exportBtn, &cancelBtn, &info })
+            addAndMakeVisible (c);
+        for (auto* cb : { &what, &format, &rate, &bits, &kbps, &channels, &repeats, &tail })
+            cb->onChange = [this] { update(); };
+        update();
+        setSize (520, 470);
+    }
+
+    static juce::File pathOf (const juce::String& t)
+    {
+        const auto p = t.trim();
+        return juce::File::isAbsolutePath (p) ? juce::File (p) : juce::File();
+    }
+
+    ExportSettings read() const
+    {
+        ExportSettings r = es;
+        r.wholeSong = what.getSelectedId() == 1;
+        r.mp3 = format.getSelectedId() == 2;
+        r.sampleRate = rate.getSelectedId();
+        r.wavBits = bits.getSelectedId();
+        r.mp3Kbps = kbps.getSelectedId();
+        r.mono = channels.getSelectedId() == 2;
+        r.repeats = repeats.getSelectedId();
+        r.tailSec = tail.getSelectedId() - 1;
+        r.normalize = normalize.getToggleState();
+        r.file = pathOf (fileEd.getText());
+        r.title = title.getText(); r.artist = artist.getText();
+        return r;
+    }
+
+    void update()
+    {
+        const bool mp3 = format.getSelectedId() == 2;
+        // MP3 enkoder radi s 44.1 i 48 kHz
+        rate.setItemEnabled (88200, ! mp3); rate.setItemEnabled (96000, ! mp3);
+        if (mp3 && rate.getSelectedId() > 48000) rate.setSelectedId (48000, juce::dontSendNotification);
+        bits.setEnabled (! mp3); kbps.setEnabled (mp3); title.setEnabled (mp3); artist.setEnabled (mp3);
+        auto f = pathOf (fileEd.getText());
+        if (f != juce::File()) fileEd.setText (f.withFileExtension (mp3 ? "mp3" : "wav").getFullPathName(), false);
+        const auto r = read();
+        const double sec = lengthSec ? lengthSec (r) : 0;
+        const double mb = r.mp3 ? sec * r.mp3Kbps / 8.0 / 1000.0 : sec * r.sampleRate * (r.mono ? 1 : 2) * (r.wavBits / 8) / 1048576.0;
+        info.setText (u8 ("Trajanje ≈ ") + juce::String ((int) sec / 60) + ":" + juce::String ((int) sec % 60).paddedLeft ('0', 2)
+                      + u8 ("   ·   veličina ≈ ") + juce::String (mb, 1) + " MB", juce::dontSendNotification);
+    }
+
+    void chooseFile()
+    {
+        const bool mp3 = format.getSelectedId() == 2;
+        chooser = std::make_unique<juce::FileChooser> ("Export", pathOf (fileEd.getText()), mp3 ? "*.mp3" : "*.wav");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+            [this, mp3] (const juce::FileChooser& fc)
+            {
+                if (fc.getResult() != juce::File()) { fileEd.setText (fc.getResult().withFileExtension (mp3 ? "mp3" : "wav").getFullPathName(), false); update(); }
+            });
+    }
+
+    void doExport()
+    {
+        const auto r = read();
+        if (r.file == juce::File()) { chooseFile(); return; }
+        auto cb = onExport;
+        close();
+        juce::MessageManager::callAsync ([cb, r] { cb (r); });
+    }
+
+    void close()
+    {
+        if (auto* w = findParentComponentOfClass<juce::DialogWindow>()) w->exitModalState (0), delete w;
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (14);
+        auto row = [&r] (juce::Label& l, std::initializer_list<juce::Component*> cs)
+        {
+            auto line = r.removeFromTop (26); r.removeFromTop (6);
+            l.setBounds (line.removeFromLeft (100));
+            line.removeFromLeft (8);
+            const int w = line.getWidth() / (int) cs.size();
+            for (auto* c : cs) c->setBounds (line.removeFromLeft (w).reduced (cs.size() > 1 ? 2 : 0, 0));
+        };
+        row (lWhat, { &what });
+        row (lFormat, { &format });
+        {
+            auto line = r.removeFromTop (26); r.removeFromTop (6);
+            lFile.setBounds (line.removeFromLeft (100)); line.removeFromLeft (8);
+            browse.setBounds (line.removeFromRight (90));
+            fileEd.setBounds (line.withTrimmedRight (6));
+        }
+        row (lRate, { &rate });
+        row (lBits, { &bits });
+        row (lKbps, { &kbps });
+        row (lCh, { &channels });
+        row (lRep, { &repeats });
+        row (lTail, { &tail });
+        row (lTitle, { &title });
+        row (lArtist, { &artist });
+        normalize.setBounds (r.removeFromTop (24).withTrimmedLeft (108));
+        info.setBounds (r.removeFromTop (22).withTrimmedLeft (108));
+        auto b = r.removeFromBottom (30);
+        cancelBtn.setBounds (b.removeFromRight (100));
+        b.removeFromRight (8);
+        exportBtn.setBounds (b.removeFromRight (100));
+    }
+
+    ExportSettings es;
+    bool mp3Available;
+    std::function<double (const ExportSettings&)> lengthSec;
+    std::function<void (const ExportSettings&)> onExport;
+    juce::Label lWhat, lFormat, lFile, lRate, lBits, lKbps, lCh, lRep, lTail, lTitle, lArtist, info;
+    juce::ComboBox what, format, rate, bits, kbps, channels, repeats, tail;
+    juce::ToggleButton normalize;
+    juce::TextEditor fileEd, title, artist;
+    juce::TextButton browse, exportBtn, cancelBtn;
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+void showExportDialog (const ExportSettings& d, bool mp3Available, int editPattern, bool songHasPatterns,
+                       std::function<double (const ExportSettings&)> lengthSec, std::function<void (const ExportSettings&)> onExport)
+{
+    static juce::Component::SafePointer<juce::DialogWindow> w;
+    if (w != nullptr) delete w.getComponent();
+    launch (new ExportDialog (d, mp3Available, editPattern, songHasPatterns, std::move (lengthSec), std::move (onExport)), "RK-717 - Export Song", w);
 }
 
 // ------------------------------------------------------------------------------------------

@@ -182,7 +182,8 @@ void Tv::paintScreen (juce::Graphics& g, const TvState& s)
             g.fillAll (C (0xff040806));
             g.setGradientFill (juce::ColourGradient (C (0xff0c1a12), glass.getCentreX(), glass.getCentreY(), C (0xff020403), glass.getX(), glass.getY(), true));
             g.fillRect (glass);
-            if (s.channel == 0) paintWave (g, s, glass); else paintSeq (g, s, glass);
+            if (s.songMode) paintSong (g, s, glass);
+            else if (s.channel == 0) paintWave (g, s, glass); else paintSeq (g, s, glass);
 
             // OSD (VOLUME / kanal)
             if (s.osd.isNotEmpty())
@@ -301,7 +302,12 @@ void Tv::paintSeq (juce::Graphics& g, const TvState& s, R scr)
     const float K = k();
     auto L = [&] (R r) { return R (scr.getX() + r.getX() * K, scr.getY() + r.getY() * K, r.getWidth() * K, r.getHeight() * K); };
     const C green (0xff7dff9a), dim (0xff1f4a2c), red (0xffff4a3a), amber (0xffffd080);
-    crtText (g, "CH 02  SEQUENCER", L ({ 30, 14, 420, 30 }), 24 * K, green);
+    crtText (g, "CH 02  PATTERN", L ({ 30, 14, 230, 30 }), 24 * K, green);
+    crtText (g, "P" + juce::String (s.editPat + 1), L ({ 236, 14, 60, 30 }), 26 * K, patternColour (s.editPat));
+    if (s.playing && s.playPat != s.editPat)
+        crtText (g, juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6 P")) + juce::String (s.playPat + 1), L ({ 300, 14, 90, 30 }), 20 * K, patternColour (s.playPat));
+    if (s.queuedPat >= 0)
+        crtText (g, juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92 P")) + juce::String (s.queuedPat + 1), L ({ 390, 14, 90, 30 }), 20 * K, patternColour (s.queuedPat));
     crtText (g, "BANK " + juce::String::charToString ((juce::juce_wchar) s.bank), L ({ 560, 14, 220, 30 }), 22 * K, amber, juce::Justification::centredRight);
 
     auto box = [&] (R r, const juce::String& t, bool on, C col)
@@ -359,15 +365,97 @@ void Tv::paintSeq (juce::Graphics& g, const TvState& s, R scr)
     crtText (g, s.curStep >= 0 ? juce::String (s.curStep + 1).paddedLeft ('0', 3) : juce::String ("---"), L ({ labelX, 422, 100, 26 }), 18 * K, s.rec ? red : amber);
 }
 
+// ---------------- SONG: 32 mjesta za patterne ----------------
+static constexpr float songX = 14, songY = 98, songW = 98, songH = 78;
+
+juce::Colour Tv::patternColour (int pat)
+{
+    static const C cols[8] { C (0xffff9a4a), C (0xff4ad8ff), C (0xffffe04a), C (0xffc08aff),
+                             C (0xff7dff9a), C (0xffff6aa8), C (0xff6a9aff), C (0xffffc070) };
+    return cols[(size_t) juce::jlimit (0, 7, pat)];
+}
+
+void Tv::paintSong (juce::Graphics& g, const TvState& s, R scr)
+{
+    const float K = k();
+    auto L = [&] (R r) { return R (scr.getX() + r.getX() * K, scr.getY() + r.getY() * K, r.getWidth() * K, r.getHeight() * K); };
+    const C green (0xff7dff9a), dim (0xff1f4a2c), amber (0xffffd080);
+    crtText (g, "SONG", L ({ 30, 14, 200, 30 }), 26 * K, amber);
+    int steps = 0, used = 0;
+    for (int i = 0; i < 32; ++i) if (s.song[(size_t) i] >= 0) { steps += s.patLen[(size_t) s.song[(size_t) i]]; ++used; }
+    const double sec = steps * 60.0 / juce::jmax (1.0, s.bpm) / 4.0;
+    crtText (g, juce::String (used) + " PAT   " + juce::String ((int) sec / 60) + ":" + juce::String ((int) sec % 60).paddedLeft ('0', 2),
+             L ({ 420, 14, 360, 30 }), 20 * K, green, juce::Justification::centredRight);
+
+    auto box = [&] (R r, const juce::String& t, bool on)
+    {
+        auto b = L (r);
+        g.setColour (on ? green.withAlpha (0.85f) : dim.withAlpha (0.7f));
+        g.fillRoundedRectangle (b, 4 * K);
+        g.setColour (on ? C (0xff020403) : green);
+        g.setFont (faceFont (17 * K));
+        g.drawText (t, b, juce::Justification::centred, false);
+    };
+    box (seqBoxes[0].r, s.playing ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xa0 STOP")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6 PLAY")), s.playing);
+    box (seqBoxes[2].r, "CLR", false);
+    box (seqBoxes[4].r, "<", false);
+    crtText (g, "BPM " + juce::String (s.bpm, 1), L ({ 404, 52, 108, 32 }), 18 * K, amber, juce::Justification::centred);
+    box (seqBoxes[5].r, ">", false);
+
+    for (int i = 0; i < 32; ++i)
+    {
+        const int row = i / 8, col = i % 8;
+        auto r = L ({ songX + col * songW, songY + row * songH, songW - 6, songH - 8 });
+        const int p = s.song[(size_t) i];
+        const bool here = i == s.songPos;
+        if (p >= 0)
+        {
+            const auto pc = patternColour (p);
+            g.setColour (pc.withAlpha (here ? 0.95f : 0.55f));
+            g.fillRoundedRectangle (r, 5 * K);
+            g.setColour (C (0xff020403));
+            g.setFont (faceFont (24 * K));
+            g.drawText ("P" + juce::String (p + 1), r.withTrimmedTop (8 * K), juce::Justification::centred, false);
+            g.setFont (faceFont (12 * K, false));
+            g.drawText (juce::String (s.patLen[(size_t) p]), r.reduced (6 * K, 4 * K), juce::Justification::bottomRight, false);
+        }
+        else
+        {
+            g.setColour (dim.withAlpha (0.55f));
+            g.fillRoundedRectangle (r, 5 * K);
+            g.setColour (dim.brighter (0.8f));
+            g.setFont (faceFont (22 * K, false));
+            g.drawText ("+", r, juce::Justification::centred, false);
+        }
+        g.setColour (p >= 0 ? C (0xff020403) : green.withAlpha (0.7f));
+        g.setFont (faceFont (12 * K));
+        g.drawText (juce::String (i + 1).paddedLeft ('0', 2), r.reduced (6 * K, 4 * K), juce::Justification::topLeft, false);
+        if (here) { g.setColour (C (0xffffffff)); g.drawRoundedRectangle (r.expanded (2 * K), 6 * K, 2.5f * K); }
+    }
+    crtText (g, juce::String (juce::CharPointer_UTF8 ("lijevi klik: izbor patterna   \xc2\xb7   desni klik: prazno")), L ({ 30, 420, 750, 28 }), 15 * K, green.withAlpha (0.8f));
+}
+
 // =========================================================================================
-TvHit Tv::hitTest (juce::Point<float> p, int channel, int& a, int& b) const
+TvHit Tv::hitTest (juce::Point<float> p, int channel, bool songMode, int& a, int& b) const
 {
     const auto l = toLocal (p);
     a = b = -1;
     for (const auto& t : tvButtons)
         if (l.getDistanceFrom ({ t.x, t.y }) <= t.r + 4) return t.hit;
-    if (! glassLocal.contains (l) || channel != 1) return TvHit::None;
+    if (! glassLocal.contains (l)) return TvHit::None;
     const auto q = l - glassLocal.getPosition();
+    if (songMode)
+    {
+        for (int i : { 0, 2, 4, 5 })
+            if (seqBoxes[i].r.contains (q)) return seqBoxes[i].hit;
+        if (q.x >= songX && q.y >= songY && q.x < songX + 8 * songW && q.y < songY + 4 * songH)
+        {
+            a = (int) ((q.y - songY) / songH) * 8 + (int) ((q.x - songX) / songW);
+            return TvHit::SongSlot;
+        }
+        return TvHit::None;
+    }
+    if (channel != 1) return TvHit::None;
     for (const auto& sb : seqBoxes)
         if (sb.r.contains (q)) return sb.hit;
     if (q.y >= gridY && q.y < gridY + 8 * rowH)

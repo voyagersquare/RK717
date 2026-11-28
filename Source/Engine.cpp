@@ -93,7 +93,9 @@ Engine::Engine()
     for (auto& c : slotFxCtl) c.store (0.5f);
     for (auto& g : slotGain) g.store (1.0f);
     slotGainS.fill (1.0);
-    for (auto& b : seqBits) { b[0].store (0); b[1].store (0); }
+    for (auto& p : seqBits) for (auto& b : p) { b[0].store (0); b[1].store (0); }
+    for (auto& l : patLen) l.store (16);
+    for (auto& x : song) x.store (-1);
     for (auto& k : seqSkip) k.store (-1);
     for (auto& p : positions) p.store (0);
     devRingL.resize (ringSize); devRingR.resize (ringSize);
@@ -167,61 +169,108 @@ void Engine::setSeqSlots (const std::array<SeqSlot, numSlots>& slots)
     seqSlots = slots;
 }
 
-void Engine::seqSetStep (int slot, int step, bool on)
+void Engine::seqSetStep (int pat, int slot, int step, bool on)
 {
-    if (slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return;
+    if (pat < 0 || pat >= numPatterns || slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return;
     const juce::uint64 bit = (juce::uint64) 1 << (step & 63);
-    auto& w = seqBits[(size_t) slot][(size_t) (step >> 6)];
+    auto& w = seqBits[(size_t) pat][(size_t) slot][(size_t) (step >> 6)];
     if (on) w.fetch_or (bit); else w.fetch_and (~bit);
 }
 
-bool Engine::seqGetStep (int slot, int step) const
+bool Engine::seqGetStep (int pat, int slot, int step) const
 {
-    if (slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return false;
-    return (seqBits[(size_t) slot][(size_t) (step >> 6)].load() >> (step & 63)) & 1;
+    if (pat < 0 || pat >= numPatterns || slot < 0 || slot >= numSlots || step < 0 || step >= maxSeqSteps) return false;
+    return (seqBits[(size_t) pat][(size_t) slot][(size_t) (step >> 6)].load() >> (step & 63)) & 1;
 }
 
-void Engine::seqClear() { for (int s = 0; s < numSlots; ++s) seqClearSlot (s); }
-void Engine::seqClearSlot (int slot) { seqBits[(size_t) slot][0].store (0); seqBits[(size_t) slot][1].store (0); }
+bool Engine::seqPatternHasSteps (int pat) const
+{
+    for (int s = 0; s < numSlots; ++s)
+        if (seqBits[(size_t) pat][(size_t) s][0].load() != 0 || seqBits[(size_t) pat][(size_t) s][1].load() != 0) return true;
+    return false;
+}
+
+void Engine::seqClearSlot (int pat, int slot) { seqBits[(size_t) pat][(size_t) slot][0].store (0); seqBits[(size_t) pat][(size_t) slot][1].store (0); }
+void Engine::seqClearPattern (int pat) { for (int s = 0; s < numSlots; ++s) seqClearSlot (pat, s); }
+
+void Engine::seqClearAll()
+{
+    for (int p = 0; p < numPatterns; ++p) { seqClearPattern (p); patLen[(size_t) p].store (16); }
+    for (auto& x : song) x.store (-1);
+}
+
+void Engine::seqSelectPattern (int pat)
+{
+    pat = juce::jlimit (0, numPatterns - 1, pat);
+    if (seqRunning.load() && ! songMode.load()) queuedPat.store (pat);  // mijenja se na kraju patterna
+    else { playPat.store (pat); queuedPat.store (-1); }
+}
+
+int Engine::nextSongSlot (int from) const
+{
+    // sljedeće popunjeno mjesto u pjesmi (pjesma se vrti ukrug); -1 ako je pjesma prazna
+    for (int k = 0; k < songLen; ++k)
+    {
+        const int i = (from + k) % songLen;
+        if (song[(size_t) i].load() >= 0) return i;
+    }
+    return -1;
+}
 
 void Engine::seqPlay (bool on)
 {
     if (on) seqRestart.store (true);
     seqRunning.store (on);
+    if (! on) queuedPat.store (-1);
 }
 
 void Engine::seqRecordHit (int slot)
 {
     if (! seqRunning.load()) return;
-    const int len = seqLen.load();
+    const int pat = playPat.load();
+    const int len = patLen[(size_t) pat].load();
     const int cur = seqCur.load();
     const bool next = seqFrac.load() >= 0.5f;
     const int step = next ? (cur + 1) % len : cur;
-    seqSetStep (slot, step, true);
+    seqSetStep (pat, slot, step, true);
     if (next) seqSkip[(size_t) slot].store (step); // udarac je već odsviran
 }
 
-juce::String Engine::seqSlotToHex (int slot) const
+juce::String Engine::seqSlotToHex (int pat, int slot) const
 {
-    return juce::String::toHexString ((juce::int64) seqBits[(size_t) slot][0].load()).paddedLeft ('0', 16)
-         + juce::String::toHexString ((juce::int64) seqBits[(size_t) slot][1].load()).paddedLeft ('0', 16);
+    const auto& b = seqBits[(size_t) pat][(size_t) slot];
+    return juce::String::toHexString ((juce::int64) b[0].load()).paddedLeft ('0', 16)
+         + juce::String::toHexString ((juce::int64) b[1].load()).paddedLeft ('0', 16);
 }
 
-void Engine::seqSlotFromHex (int slot, const juce::String& hex)
+void Engine::seqSlotFromHex (int pat, int slot, const juce::String& hex)
 {
     if (hex.length() != 32) return;
-    seqBits[(size_t) slot][0].store ((juce::uint64) hex.substring (0, 16).getHexValue64());
-    seqBits[(size_t) slot][1].store ((juce::uint64) hex.substring (16).getHexValue64());
+    seqBits[(size_t) pat][(size_t) slot][0].store ((juce::uint64) hex.substring (0, 16).getHexValue64());
+    seqBits[(size_t) pat][(size_t) slot][1].store ((juce::uint64) hex.substring (16).getHexValue64());
 }
 
 void Engine::seqTick()
 {
-    const int len = seqLen.load();
+    // početak patterna: pjesma ide na sljedeće mjesto, ili se uključuje pattern koji čeka
+    if (seqNext == 0)
+    {
+        if (songMode.load())
+        {
+            const int i = nextSongSlot (seqFirst ? 0 : songPos.load() + 1);
+            if (i >= 0) { songPos.store (i); playPat.store (song[(size_t) i].load()); }
+        }
+        else if (queuedPat.load() >= 0) { playPat.store (queuedPat.load()); queuedPat.store (-1); }
+        seqFirst = false;
+    }
+    const int pat = playPat.load();
+    const int len = patLen[(size_t) pat].load();
     const int step = seqNext % len;
     const double spb = sampleRate.load() * 60.0 / juce::jlimit (20.0, 400.0, seqBpm.load()) / 4.0; // šesnaestinke
-    for (int s = 0; s < numSlots; ++s)
+    const bool silentSong = songMode.load() && nextSongSlot (0) < 0;  // prazna pjesma ne svira ništa
+    for (int s = 0; s < numSlots && ! silentSong; ++s)
     {
-        if (! seqGetStep (s, step)) continue;
+        if (! seqGetStep (pat, s, step)) continue;
         if (seqSkip[(size_t) s].load() == step) { seqSkip[(size_t) s].store (-1); continue; }
         const auto& ss = seqSlots[(size_t) s];
         if (ss.smp == nullptr) continue;
@@ -369,7 +418,7 @@ void Engine::processBlock (const float* a, const float* b, float* outL, float* o
     {
         const juce::SpinLock::ScopedLockType sl (voiceLock);
         // padovi + sekvencer: blok se dijeli na mjestima koraka (točno na uzorak)
-        if (seqRestart.exchange (false)) { seqNext = 0; seqCountdown = 0; for (auto& k : seqSkip) k.store (-1); }
+        if (seqRestart.exchange (false)) { seqNext = 0; seqCountdown = 0; seqFirst = true; for (auto& k : seqSkip) k.store (-1); }
         int done = 0;
         while (done < n)
         {

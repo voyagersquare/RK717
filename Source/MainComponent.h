@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "Face.h"
 #include "Tv.h"
+#include "Dialogs.h"
 
 namespace rk
 {
@@ -159,7 +160,18 @@ private:
     Tv tv;
     bool tvPower = true;
     int tvChannel = 0;           // 0 = WAVE, 1 = SEQ
-    int seqPage = 0, seqLen = 16;
+    int seqPage = 0;
+    // patterni P1–P8 i pjesma (SONG)
+    int editPat = 0;                 // pattern koji se uređuje na televizoru
+    bool patternMode = false;        // PATTERN: padovi 1–8 biraju P1–P8
+    bool songMode = false;           // SONG: televizor prikazuje pjesmu, PLAY svira pjesmu
+    int editLen() const { return engine.seqLength (editPat); }
+    void selectPattern (int pat);
+    void showSongSlotMenu (int i);
+    std::array<SeqSlot, numSlots> makeSeqSlots() const;
+    // izvoz pjesme
+    void showExport();
+    ExportSettings lastExport;
     bool seqRec = false, seqFollow = true;
     double seqBpm = 120;
     juce::String tvOsd; float tvOsdLevel = -1; double tvOsdUntil = 0;
