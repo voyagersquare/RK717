@@ -168,6 +168,7 @@ private:
     int editLen() const { return engine.seqLength (editPat); }
     void selectPattern (int pat);
     void showSongSlotMenu (int i);
+    int songDragFrom = -1, songDragOver = -1;   // Ctrl + povlačenje u pjesmi (kopija patterna)
     std::array<SeqSlot, numSlots> makeSeqSlots() const;
     // izvoz pjesme
     void showExport();

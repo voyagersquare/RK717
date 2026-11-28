@@ -442,8 +442,29 @@ void Tv::paintSong (juce::Graphics& g, const TvState& s, R scr)
         g.setFont (faceFont (12 * K));
         g.drawText (juce::String (i + 1).paddedLeft ('0', 2), r.reduced (6 * K, 4 * K), juce::Justification::topLeft, false);
         if (here) { g.setColour (C (0xffffffff)); g.drawRoundedRectangle (r.expanded (2 * K), 6 * K, 2.5f * K); }
+        // Ctrl + povlačenje: izvor je označen, a cilj pokazuje prozirnu kopiju
+        if (i == s.dragFrom)
+        {
+            juce::Path dash; dash.addRoundedRectangle (r.expanded (3 * K), 7 * K);
+            juce::Path dashed; const float pat[] { 6 * K, 4 * K };
+            juce::PathStrokeType (2.0f * K).createDashedStroke (dashed, dash, pat, 2);
+            g.setColour (C (0xffffffff)); g.fillPath (dashed);
+        }
+        if (i == s.dragOver && s.dragFrom >= 0 && i != s.dragFrom)
+        {
+            const int dp = s.song[(size_t) s.dragFrom];
+            if (dp >= 0)
+            {
+                g.setColour (patternColour (dp).withAlpha (0.55f));
+                g.fillRoundedRectangle (r, 5 * K);
+                g.setColour (C (0xffffffff));
+                g.setFont (faceFont (24 * K));
+                g.drawText ("+P" + juce::String (dp + 1), r.withTrimmedTop (8 * K), juce::Justification::centred, false);
+                g.drawRoundedRectangle (r.expanded (2 * K), 6 * K, 2.5f * K);
+            }
+        }
     }
-    crtText (g, juce::String (juce::CharPointer_UTF8 ("lijevi klik: izbor patterna   \xc2\xb7   desni klik: prazno")), L ({ 30, 420, 750, 28 }), 15 * K, green.withAlpha (0.8f));
+    crtText (g, juce::String (juce::CharPointer_UTF8 ("lijevi klik: izbor patterna   \xc2\xb7   desni klik: prazno   \xc2\xb7   Ctrl + povuci: kopija")), L ({ 30, 420, 750, 28 }), 15 * K, green.withAlpha (0.8f));
 }
 
 // =========================================================================================

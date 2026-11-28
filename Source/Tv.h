@@ -33,6 +33,8 @@ struct TvState
     int songPos = -1;
     std::array<int, 8> patLen {};
     std::array<bool, 8> patHas {};
+    // Ctrl + povlačenje u pjesmi: kopija patterna s mjesta dragFrom na mjesto dragOver
+    int dragFrom = -1, dragOver = -1;
     // OSD (npr. VOLUME traka)
     juce::String osd;
     float osdLevel = -1;

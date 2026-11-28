@@ -281,6 +281,8 @@ PATTERN (tipka ispod padova)
 SONG (tipka ispod padova)
   Kad svijetli, televizor prikazuje pjesmu: 32 mjesta za patterne.
   Lijevi klik na mjesto: izbornik Pattern 1–8 (P1–P8) i Empty. Desni klik: prazno.
+  Ctrl + lijevi klik na popunjeno mjesto i povuci na drugo mjesto: kopija tog patterna
+  (izvor ostaje; ako cilj nije prazan, zamijeni se).
   PLAY (ili razmaknica) svira popunjena mjesta redom (prazna se preskaču) i vrti pjesmu ukrug.
   CLR briše pjesmu. Isključi SONG za povratak na uređivanje patterna.
 

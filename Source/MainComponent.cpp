@@ -703,6 +703,14 @@ void MainComponent::mouseDown (const juce::MouseEvent& e)
 
 void MainComponent::mouseDrag (const juce::MouseEvent& e)
 {
+    if (songDragFrom >= 0)
+    {
+        int a = -1, b = -1;
+        const auto hit = tv.hitTest (e.position, tvChannel, songMode, a, b);
+        const int over = hit == TvHit::SongSlot ? a : -1;
+        if (over != songDragOver) { songDragOver = over; repaint (tv.getScreenArea()); }
+        return;
+    }
     if (dragCtl != KnobVolume && dragCtl != KnobControl) return;
     const float sens = e.mods.isShiftDown() ? 600.0f : 160.0f;
     const float v = juce::jlimit (0.0f, 1.0f, dragStartValue + (dragStartY - e.getPosition().y) / (sens * proj().K));
@@ -712,6 +720,19 @@ void MainComponent::mouseDrag (const juce::MouseEvent& e)
 
 void MainComponent::mouseUp (const juce::MouseEvent&)
 {
+    if (songDragFrom >= 0)
+    {
+        // pusti: kopija patterna na ciljno mjesto (izvor ostaje)
+        if (songDragOver >= 0 && songDragOver != songDragFrom)
+        {
+            engine.songSetSlot (songDragOver, engine.songGetSlot (songDragFrom));
+            saveSoon();
+        }
+        songDragFrom = songDragOver = -1;
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+        repaint (tv.getArea());
+        return;
+    }
     if (dragCtl != CtlNone && dragCtl != KnobVolume && dragCtl != KnobControl)
     {
         fs.pressed[(size_t) dragCtl] = false; faceDirty = true; repaint();
@@ -1772,6 +1793,7 @@ TvState MainComponent::tvState()
     t.curStep = engine.seqPlayingPattern() == editPat ? engine.seqCurrentStep() : -1;
     t.editPat = editPat; t.playPat = engine.seqPlayingPattern(); t.queuedPat = engine.seqQueuedPattern();
     t.songMode = songMode; t.songPos = engine.songPosition();
+    t.dragFrom = songDragFrom; t.dragOver = songDragOver;
     for (int i = 0; i < 32; ++i) t.song[(size_t) i] = engine.songGetSlot (i);
     for (int p = 0; p < 8; ++p) { t.patLen[(size_t) p] = engine.seqLength (p); t.patHas[(size_t) p] = engine.seqPatternHasSteps (p); }
     t.playing = engine.seqIsPlaying(); t.rec = seqRec; t.bpm = seqBpm;
@@ -2048,6 +2070,11 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
             if (a >= 0 && a < 32)
             {
                 if (e.mods.isPopupMenu()) { engine.songSetSlot (a, -1); saveSoon(); }
+                else if (e.mods.isCommandDown())
+                {
+                    // Ctrl + lijevi klik na popunjeno mjesto: povuci na drugo mjesto za kopiju
+                    if (engine.songGetSlot (a) >= 0) { songDragFrom = a; songDragOver = a; setMouseCursor (juce::MouseCursor::CopyingCursor); }
+                }
                 else showSongSlotMenu (a);
             }
             break;
