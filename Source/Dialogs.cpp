@@ -207,11 +207,20 @@ REPRODUKCIJA
   načinu zaustavlja sve padove.
   RAZMAKNICA = STOP: zaustavlja sve zvukove i sekvencer. Kad ništa ne svira, pokreće sekvencer.
 
-START / END POINT (MARK)
-  Čim se sempl učita na pad, START marker je na početku (vidi se na televizoru, kanal WAVE).
-  Dok pad svira, MARK postavlja END marker na mjestu reprodukcije — pad tada svira od START
-  do END. Shift + MARK (dok svira) pomiče START. Kad pad ne svira, MARK uključuje /
-  isključuje označeni dio (svijetli kad je uključen).
+START / END POINT (MARK) — kao na SP-202, po sluhu dok zvuk svira
+  MARK (trepće) → pad: sempl svira od samog početka → MARK na mjestu početka = START
+  (pad i MARK zajedno = START na samom početku) → MARK na mjestu kraja = END.
+  Granice se spreme, a MARK svijetli kad pad ima označeni dio. CANCEL prekida.
+  Samo novi kraj: drži MARK i pritisni pad — svira od postojećeg START-a, pa MARK = novi END.
+  MARK je nedestruktivan (samo sakriva dijelove izvan granica); markeri se vide na televizoru.
+
+TRUNCATE — trajno rezanje viška zvuka
+  Drži DEL i pritisni MARK (DEL i MARK trepću) → odaberi pad → DEL potvrđuje.
+  Zvuk izvan START/END se trajno briše i memorija se oslobađa. CANCEL odustaje.
+
+BPM I PETLJE
+  Ako je BPM postavljen (▲ / ▼ ili TAP) prije snimanja, nakon snimanja END se sam postavi tako
+  da sempl traje cijeli broj otkucaja u tom tempu — petlja odmah sjeda u ritam.
 
 BRISANJE
   DEL → puni padovi trepću → odaberi pad → DEL potvrđuje. CANCEL odustaje.
@@ -238,13 +247,14 @@ EFEKTI — svaki pad ima SVOJ efekt
   RING MOD  prstenasti modulator
   SOURCE    efekt trenutnog pada primjenjuje se i na ulaz (MIC / LINE IN / računalo)
 
-BPM
+BPM (tempo)
   Jedan tempo za cijeli projekt: BPM na zaslonu samplera (TAP, ▲ / ▼, Shift = 0.1) i BPM
   sekvencera na televizoru su isti broj — promjena na jednom mijenja i drugo.
 
 BANKE I MEMORIJA
-  A/B = interna memorija (~32 s HI-FI mono), C/D = memorijska kartica (klik na MEMORY CARD).
-  Niža kvaliteta i MONO = više vremena.
+  A/B = interna memorija kao na SP-202: HI-FI 32 s, STANDARD 1:05, LO-FI 1 2:10, LO-FI 2 4:20
+  (mono; STEREO troši duplo). C/D = memorijska kartica (klik na MEMORY CARD).
+  POLIFONIJA: najviše 4 zvuka istovremeno — peti utiša najstariji.
 
 DATOTEKE
   Desni klik na pad: učitaj WAV / AIFF / FLAC / OGG / MP3, izvezi WAV, obriši.

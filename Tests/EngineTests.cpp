@@ -50,7 +50,10 @@ int main()
         auto lofi = makeSample (src, sr, Quality::LoFi2, false, "b");
         CHECK (hifi->isStereo() && ! lofi->isStereo());
         CHECK (std::abs (hifi->cost() - 2.0) < 0.01);      // 1 s stereo = 2 s HI-FI mono
-        CHECK (std::abs (lofi->cost() - 0.125) < 0.01);    // 1 s mono LO-FI 2 = 1/8
+        CHECK (std::abs (lofi->cost() - 32.0 / 260.0) < 0.001);   // 1 s mono LO-FI 2 (SP-202: 32 s HI-FI = 4:20 LO-FI 2)
+        CHECK (std::abs (32.0 * qualityTimeFactor (Quality::Standard) - 65.0) < 0.01);
+        CHECK (std::abs (32.0 * qualityTimeFactor (Quality::LoFi1) - 130.0) < 0.01);
+        CHECK (std::abs (32.0 * qualityTimeFactor (Quality::LoFi2) - 260.0) < 0.01);
         // LO-FI 2: sample&hold po 8 uzoraka
         const float* d = lofi->buffer.getReadPointer (0);
         CHECK (d[1000] == d[1001] && d[1000] == d[1007]);
@@ -341,6 +344,27 @@ int main()
         CHECK (b.seqGetVelocity (3, 5, 70) == 2 && b.seqGetVelocity (3, 5, 1) == 3 && b.seqGetVelocity (3, 5, 2) == 0);
         a.seqClearSlot (3, 5);
         CHECK (a.seqGetVelocity (3, 5, 70) == 0 && ! a.seqGetStep (3, 5, 70));
+    }
+
+    // ---- polifonija: najviše 4 zvuka, utiša se najstariji ----
+    {
+        Engine q; q.prepare (sr, 512);
+        auto longS = makeSample (sine (sr, 2.0, 300), sr, Quality::HiFi, false, "l");
+        std::vector<float> zi (256, 0.0f), l (256), r (256);
+        for (int sl = 0; sl < 6; ++sl) { q.play (sl, longS, {}); q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256); }
+        for (int b = 0; b < 4; ++b) q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+        int n = 0; for (int sl = 0; sl < numSlots; ++sl) n += q.isPlaying (sl) ? 1 : 0;
+        CHECK (n == maxPolyphony);
+        CHECK (! q.isPlaying (0) && ! q.isPlaying (1));               // najstariji su utišani
+        CHECK (q.isPlaying (2) && q.isPlaying (5));
+        // ponovno pokretanje istog pada ne krade drugi glas
+        q.play (5, longS, {});
+        for (int b = 0; b < 4; ++b) q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+        CHECK (q.isPlaying (2) && q.isPlaying (3) && q.isPlaying (4) && q.isPlaying (5));
+        // preslušavanje se ne broji
+        q.play (previewSlot, longS, {});
+        for (int b = 0; b < 4; ++b) q.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+        CHECK (q.isPlaying (2) && q.isPlaying (previewSlot));
     }
 
     std::printf (failures == 0 ? "ALL TESTS PASSED\n" : "%d FAILURE(S)\n", failures);

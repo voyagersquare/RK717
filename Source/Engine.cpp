@@ -6,12 +6,13 @@ namespace rk
 static constexpr double twoPi = juce::MathConstants<double>::twoPi;
 
 int qualityFactor (Quality q) { const int f[] { 1, 2, 4, 8 }; return f[(int) q]; }
+double qualityTimeFactor (Quality q) { const double f[] { 1.0, 65.0 / 32.0, 130.0 / 32.0, 260.0 / 32.0 }; return f[(int) q]; }
 int qualityBits (Quality q)   { const int b[] { 16, 16, 12, 8 }; return b[(int) q]; }
 juce::String qualityName (Quality q) { const char* n[] { "HI-FI", "STANDARD", "LO-FI 1", "LO-FI 2" }; return n[(int) q]; }
 
 double SampleData::cost() const
 {
-    return (double) length() / sampleRate * (isStereo() ? 2.0 : 1.0) / qualityFactor (quality);
+    return (double) length() / sampleRate * (isStereo() ? 2.0 : 1.0) / qualityTimeFactor (quality);
 }
 
 // 4-polni niskopropusni filtar (2× RBJ biquad) prije decimacije
@@ -143,7 +144,25 @@ void Engine::startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o
     const int len = s->length();
     const int start = juce::jlimit (0, len - 1, o.start);
     const int end = juce::jlimit (start + 1, len, o.end < 0 ? len : o.end);
+    if (slot < numSlots)
+    {
+        // najviše 4 glasa: ako ih već svira 4, najstariji se utiša (kao na SP-202)
+        for (;;)
+        {
+            int count = 0, oldest = -1;
+            for (int i = 0; i < numSlots; ++i)
+            {
+                const auto& o2 = voices[(size_t) i];
+                if (i == slot || ! o2.active || o2.release) continue;
+                ++count;
+                if (oldest < 0 || o2.order < voices[(size_t) oldest].order) oldest = i;
+            }
+            if (count < maxPolyphony || oldest < 0) break;
+            voices[(size_t) oldest].release = true;
+        }
+    }
     auto& v = voices[(size_t) slot];
+    v.order = ++voiceCounter;
     v.smp = s;
     v.start = start; v.end = end; v.loop = o.loop; v.reverse = o.reverse;
     v.tl = o.reverse ? end - 1 : start;

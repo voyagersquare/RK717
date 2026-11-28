@@ -50,7 +50,9 @@ public:
     void updateTitle();
 
 private:
-    enum class Mode { Normal, RecStandby, RecArmed, Recording, Del, DelSel, Mark };
+    enum class Mode { Normal, RecStandby, RecArmed, Recording, Del, DelSel,
+                      MarkWait, MarkStart, MarkEnd,     // MARK: čeka pad / čeka START / čeka END
+                      TruncSel, TruncConfirm };         // DEL + MARK: trajno rezanje (truncate)
 
     // ---- logika ----
     void timerCallback() override;
@@ -68,7 +70,9 @@ private:
     void stopRecording (bool discard);
     void cancel();
     void delButton();
-    void markButton (bool setStart = false);
+    void markButton();
+    void doTruncate (int slot);
+    void autoLoopPoints (int slot);
     void bankButton (bool card);
     void fxButton (Fx f);
     void modeButton (int m);
@@ -99,8 +103,7 @@ private:
     double usedSecWith (bool card, int slot, const SampleData* smp) const;
     /** STOP: zaustavlja sekvencer i sve zvukove (razmaknica) */
     void stopEverything();
-    /** padovi s istim zvukom (npr. nakon Paste PAD) dijele isti sempl u memoriji */
-    void shareIdenticalSamples();
+
     double remainSec() const;
     static bool isCardBank (int bank) { return bank >= 2; }
     int slotOf (int pad) const { return bank * padsPerBank + pad; }
@@ -198,7 +201,13 @@ private:
     Quality recQuality = Quality::HiFi;
     bool recStereo = true;
     Mode mode = Mode::Normal;
-    int recTarget = -1, delTarget = -1, markTmp = -1;
+    int recTarget = -1, delTarget = -1, truncTarget = -1;
+    // MARK po uputama za SP-202
+    int markSlot = -1, markStartTmp = 0;
+    double markPadTime = 0;
+    bool markHeld = false, delHeld = false;   // tipka MARK / DEL se drži
+    bool markKeyLatch = false, delKeyLatch = false;
+    bool bpmTouched = false;                  // BPM postavljen (strelice / TAP) → automatske točke petlje
     double recLimit = 0;
     bool hold = false, source = false, monitor = false, remainHeld = false;
     float volume = 0.7f;      // ukupna glasnoća (VOL – + na televizoru)

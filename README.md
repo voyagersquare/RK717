@@ -39,6 +39,11 @@ Step sekvencer (kanal 2):
 - Dok su uključene, tipke SONG i PATTERN imaju crveni svijetleći rub koji titra u ritmu, kao TAP.
 - **SONG**: televizor prikazuje pjesmu s **32 mjesta**. Lijevi klik na mjesto otvara izbornik **Pattern 1–8** i **Empty**, desni klik ga prazni. **Ctrl + lijevi klik** na popunjeno mjesto i povlačenje na drugo mjesto kopira taj pattern (izvor ostaje). PLAY svira popunjena mjesta redom i vrti pjesmu ukrug.
 
+## Kao pravi SP-202
+
+- **Polifonija 4 glasa**: najviše 4 zvuka istovremeno; peti utiša najstariji.
+- **BPM i petlje**: ako je BPM postavljen (▲/▼ ili TAP) prije snimanja, END se nakon snimanja sam postavi na cijeli broj otkucaja.
+
 ## Gornji red
 
 | Tipka | Funkcija |
@@ -63,10 +68,11 @@ Step sekvencer (kanal 2):
 | 5 tipki ispod zaslona | HI-FI/STANDARD/LO-FI 1/LO-FI 2 · MONO/STEREO · TRIGGER/GATE · LOOP/ONE SHOT · NORMAL/REVERSE |
 | **DEL** | brisanje: DEL → pad → DEL |
 | **REC** | sempliranje: REC → prazan pad → REC (start) → REC (stop) |
-| **MARK** | START marker je na početku sempla čim se učita; dok pad svira, **MARK postavlja END marker** (Shift + MARK pomiče START); kad pad ne svira, MARK uključuje/isključuje označeni dio. Markeri se vide na televizoru |
+| **MARK** | kao na SP-202: MARK → pad (svira od početka) → MARK = START (pad + MARK zajedno = sam početak) → MARK = END. Drži MARK + pad = samo novi END. Markeri se vide na televizoru |
+| **DEL + MARK** | **truncate**: drži DEL, pritisni MARK → pad → DEL trajno briše zvuk izvan START/END i oslobađa memoriju |
 | **CANCEL** | izlaz iz načina rada ili zaustavljanje svih padova |
 | **REMAIN** | preostalo vrijeme; drži REMAIN + pad = odabir pada bez zvuka (CURRENT PAD) |
-| **A/B · C/D** | banke: A/B interna memorija (~32 s HI-FI mono), C/D memorijska kartica |
+| **A/B · C/D** | banke: A/B interna memorija kao na SP-202 (HI-FI 32 s, STANDARD 1:05, LO-FI 1 2:10, LO-FI 2 4:20; stereo troši duplo), C/D memorijska kartica |
 | **HOLD** | zadržava padove u GATE načinu |
 | **SOURCE** | efekt trenutnog pada primjenjuje se i na ulaz; tada REC snima cijeli izlaz (resampling) |
 | **MEMORY CARD** | nova kartica (8–128 MB), spremanje i učitavanje kartice (`.rkcard`), vađenje |
@@ -75,7 +81,7 @@ Step sekvencer (kanal 2):
 Ostalo:
 - Desni klik na pad nudi učitavanje audio datoteke (WAV, AIFF, FLAC, OGG, MP3), izvoz u WAV, brisanje te **Copy PAD / Paste PAD**. Datoteke se mogu i povući mišem na pad.
 - U prozoru za odabir datoteke označeni zvuk se odmah **preslušava** (prvih 45 sekundi); svira dok ne označiš drugu datoteku ili zatvoriš prozor.
-- **Copy PAD / Paste PAD** (kopija ne troši dodatnu memoriju) kopira sempl i sve postavke pada (TRIGGER/GATE, LOOP, REVERSE, START/END točke, BPM) na drugi pad, i u drugu banku. Na tipkovnici `Ctrl+C` / `Ctrl+V` rade s trenutnim padom.
+- **Copy PAD / Paste PAD** kopira sempl i sve postavke pada (TRIGGER/GATE, LOOP, REVERSE, START/END točke, BPM) na drugi pad, i u drugu banku. Na tipkovnici `Ctrl+C` / `Ctrl+V` rade s trenutnim padom.
 - Tipkovnica: `1`–`8` padovi, `R` REC, `M` MARK, `H` HOLD, `S` SOURCE, `T` TAP, `P` snimanje s računala, `F1`–`F6` efekti, `Esc` CANCEL, `Del` DEL, `Tab` A/B, `Shift+Tab` C/D, `Q` (drži) REMAIN, `↑`/`↓` BPM, `Ctrl+C` / `Ctrl+V` Copy / Paste PAD, razmaknica STOP svih zvukova i sekvencera (kad ništa ne svira, pokreće sekvencer).
 - Potenciometri se okreću povlačenjem mišem gore/dolje ili kotačićem (Shift = fino); dvoklik vraća CONTROL na sredinu.
 - Semplovi i postavke spremaju se automatski u `Dokumenti\RK-717`.

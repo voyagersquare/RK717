@@ -17,6 +17,10 @@ constexpr int numBanks = 4, padsPerBank = 8, numSlots = numBanks * padsPerBank;
 constexpr int previewSlot = numSlots, numVoices = numSlots + 1;
 
 int qualityFactor (Quality q);
+/** koliko puta dulje stane u memoriju nego HI-FI (kao SP-202: 32 s / 1:05 / 2:10 / 4:20) */
+double qualityTimeFactor (Quality q);
+/** polifonija kao na SP-202: najviše 4 zvuka istovremeno */
+constexpr int maxPolyphony = 4;
 int qualityBits (Quality q);
 juce::String qualityName (Quality q);
 
@@ -173,10 +177,12 @@ private:
         int grainPhase = 0;
         float env = 0;
         float vel = 1.0f;   // jačina udarca (velocity) iz sekvencera
+        juce::uint64 order = 0; // redoslijed pokretanja (za polifoniju)
         int stopAfter = -1; // sekvencer: GATE pad svira jedan korak
         double timeRatio = 1.0; // TIME efekt pada (izglađen)
     };
     void startVoiceLocked (int slot, const SampleData::Ptr& s, PlayOptions o);
+    juce::uint64 voiceCounter = 0;
     void seqTick();
 
     void renderVoices (float* L, float* R, int n);

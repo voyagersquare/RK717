@@ -95,43 +95,21 @@ double MainComponent::usedSec (bool card) const { return usedSecWith (card, -1, 
 
 double MainComponent::usedSecWith (bool card, int slot, const SampleData* smp) const
 {
-    // kopirani padovi (Paste PAD) dijele isti sempl, pa se on u memoriji broji samo jednom
-    std::vector<const SampleData*> seen;
     double u = 0;
     for (int s = 0; s < numSlots; ++s)
     {
         if (isCardBank (s / padsPerBank) != card) continue;
         const SampleData* p = s == slot ? smp : samples[(size_t) s].get();
-        if (p == nullptr || std::find (seen.begin(), seen.end(), p) != seen.end()) continue;
-        seen.push_back (p);
-        u += p->cost();
+        if (p != nullptr) u += p->cost();
     }
     return u;
-}
-
-void MainComponent::shareIdenticalSamples()
-{
-    // nakon učitavanja projekta: padovi s istim zvukom (isti WAV) opet dijele jedan sempl
-    for (int a = 0; a < numSlots; ++a)
-        for (int b = a + 1; b < numSlots; ++b)
-        {
-            auto& x = samples[(size_t) a];
-            auto& y = samples[(size_t) b];
-            if (x == nullptr || y == nullptr || x == y) continue;
-            if (x->length() != y->length() || x->buffer.getNumChannels() != y->buffer.getNumChannels()
-                || x->sampleRate != y->sampleRate || x->quality != y->quality) continue;
-            bool same = true;
-            for (int c = 0; c < x->buffer.getNumChannels() && same; ++c)
-                same = std::memcmp (x->buffer.getReadPointer (c), y->buffer.getReadPointer (c), sizeof (float) * (size_t) x->length()) == 0;
-            if (same) y = x;
-        }
 }
 
 double MainComponent::remainSec() const
 {
     const bool card = isCardBank (bank);
     const double free = juce::jmax (0.0, capacitySec (card) - usedSec (card));
-    return free * qualityFactor (recQuality) / (recStereo ? 2.0 : 1.0);
+    return free * qualityTimeFactor (recQuality) / (recStereo ? 2.0 : 1.0);
 }
 
 // =========================================================================================
@@ -142,6 +120,7 @@ double MainComponent::curBpm() { return seqBpm; }
 void MainComponent::setCurBpm (double b)
 {
     seqBpm = juce::jlimit (bpmMin, bpmMax, std::round (b * 10) / 10);
+    bpmTouched = true;
     engine.seqSetBpm (seqBpm);
     saveSoon();
 }
@@ -178,6 +157,9 @@ juce::String MainComponent::displayText()
     if (remainHeld || mode == Mode::RecStandby || mode == Mode::RecArmed) return secs (remainSec());
     if (now < ctlShowUntil) return ctlText();
     if (mode == Mode::Del || mode == Mode::DelSel) return "dEL";
+    if (mode == Mode::MarkStart) return "St";
+    if (mode == Mode::MarkEnd) return "End";
+    if (mode == Mode::TruncSel || mode == Mode::TruncConfirm) return "trn";
     if (patternMode) return "P" + juce::String (editPat + 1);
     if (curFx() == Fx::Time) return fmtBpm (curBpm() * timeRatioFor (knobValue()));
     return fmtBpm (curBpm());
@@ -213,7 +195,13 @@ void MainComponent::updateFace()
     L[BtnHold] = hold; L[BtnSource] = source; L[SetPc] = engine.isComputerInput();
     L[BtnRec] = mode == Mode::Recording || ((mode == Mode::RecStandby || mode == Mode::RecArmed) && blinkOn);
     L[BtnDel] = mode == Mode::DelSel || (mode == Mode::Del && blinkOn);
-    L[BtnMark] = mode == Mode::Mark ? blinkOn : (smp != nullptr && c.markOn);
+    const bool fast = std::fmod (now, 250.0) < 125.0;
+    const bool trunc = mode == Mode::TruncSel || mode == Mode::TruncConfirm;
+    L[BtnMark] = mode == Mode::MarkWait ? blinkOn
+               : (mode == Mode::MarkStart || mode == Mode::MarkEnd) ? fast
+               : trunc ? blinkOn
+               : (smp != nullptr && c.markOn);
+    if (trunc) L[BtnDel] = blinkOn;
     L[BtnRemain] = remainHeld;
     for (int p = 0; p < 8; ++p)
     {
@@ -225,6 +213,9 @@ void MainComponent::updateFace()
         if ((mode == Mode::RecArmed || mode == Mode::Recording) && recTarget == sl) lit = true;
         if (mode == Mode::Del && has) lit = blinkOn;
         if (mode == Mode::DelSel && delTarget == sl) lit = std::fmod (now, 250.0) < 125.0;
+        if (mode == Mode::TruncSel && has) lit = blinkOn;
+        if (mode == Mode::TruncConfirm && truncTarget == sl) lit = std::fmod (now, 250.0) < 125.0;
+        if ((mode == Mode::MarkStart || mode == Mode::MarkEnd) && markSlot == sl) lit = true;
         if (patternMode && mode == Mode::Normal)
         {
             // PATTERN: svijetli odabrani pattern, trepće onaj koji čeka; točkica = pattern ima korake
@@ -327,6 +318,34 @@ void MainComponent::padDown (int pad)
             recTarget = s; cur = pad; mode = Mode::RecArmed;
             return;
         case Mode::Recording: return;
+        case Mode::MarkWait:
+        {
+            auto smp = samples[(size_t) s];
+            if (smp == nullptr) return;
+            cur = pad; markSlot = s;
+            PlayOptions o;
+            if (markHeld)
+            {
+                // drži MARK + pad: od postojećeg START-a, postavlja se samo END
+                const auto& c = cfg[(size_t) s];
+                markStartTmp = c.markStart >= 0 ? c.markStart : 0;
+                o.start = markStartTmp;
+                mode = Mode::MarkEnd;
+            }
+            else { mode = Mode::MarkStart; markPadTime = nowMs(); }
+            engine.play (s, smp, o);           // cijeli sempl (bez starih granica)
+            held[(size_t) s] = true;
+            return;
+        }
+        case Mode::MarkStart:
+            if (s == markSlot && samples[(size_t) s] != nullptr) { engine.play (s, samples[(size_t) s], {}); markPadTime = nowMs(); held[(size_t) s] = true; }
+            return;
+        case Mode::MarkEnd: return;
+        case Mode::TruncSel:
+        case Mode::TruncConfirm:
+            if (samples[(size_t) s] == nullptr) return;
+            truncTarget = s; cur = pad; mode = Mode::TruncConfirm;
+            return;
         case Mode::Del:
         case Mode::DelSel:
             if (samples[(size_t) s] == nullptr) return;
@@ -371,7 +390,6 @@ void MainComponent::recButton()
     switch (mode)
     {
         case Mode::Normal:
-        case Mode::Mark:
             mode = Mode::Normal;
             if (remainSec() < 0.1) { flash ("FUL", 1200); return; }
             if (! engine.isComputerInput() && deviceManager.getCurrentAudioDevice() != nullptr
@@ -414,7 +432,7 @@ void MainComponent::stopRecording (bool discard)
     if (discard || target < 0 || buf.getNumSamples() < (int) (sr * 0.05)) { flash ("---"); return; }
     const int max = (int) (recLimit * sr);
     if (buf.getNumSamples() > max) buf.setSize (2, max, true);
-    importAudio (target, buf, sr, "Sample " + slotName (target));
+    if (importAudio (target, buf, sr, "Sample " + slotName (target)) && bpmTouched) autoLoopPoints (target);
     cur = target % padsPerBank;
 }
 
@@ -423,14 +441,14 @@ bool MainComponent::importAudio (int slot, const juce::AudioBuffer<float>& buf, 
     const bool card = isCardBank (slot / padsPerBank);
     const bool stereo = recStereo && buf.getNumChannels() > 1;
     const double free = juce::jmax (0.0, capacitySec (card) - usedSecWith (card, slot, nullptr));
-    const int maxLen = (int) (free * qualityFactor (recQuality) / (stereo ? 2.0 : 1.0) * sr);
+    const int maxLen = (int) (free * qualityTimeFactor (recQuality) / (stereo ? 2.0 : 1.0) * sr);
     if (maxLen < (int) (sr * 0.05)) { flash ("FUL", 1200); return false; }
     juce::AudioBuffer<float> b (buf.getNumChannels(), juce::jmin (maxLen, buf.getNumSamples()));
     for (int c = 0; c < b.getNumChannels(); ++c) b.copyFrom (c, 0, buf, c, 0, b.getNumSamples());
     if (buf.getNumSamples() > maxLen) flash ("FUL", 900);
     auto s = makeSample (b, sr, recQuality, stereo, name);
     auto& c = cfg[(size_t) slot];
-    c.markStart = 0; c.markEnd = -1; c.markOn = false;   // START marker na početku sempla
+    c.markStart = c.markEnd = -1; c.markOn = false;
     c.bpm = guessBpm (s->length(), sr);
     storeSample (slot, s);
     return true;
@@ -466,7 +484,8 @@ void MainComponent::cancel()
 {
     if (mode == Mode::Recording) { stopRecording (true); return; }
     if (mode == Mode::RecStandby || mode == Mode::RecArmed) { exitRec(); return; }
-    if (mode != Mode::Normal) { mode = Mode::Normal; markTmp = -1; delTarget = -1; return; }
+    if (mode == Mode::MarkStart || mode == Mode::MarkEnd) engine.stop (markSlot);
+    if (mode != Mode::Normal) { mode = Mode::Normal; markSlot = -1; delTarget = -1; truncTarget = -1; return; }
     engine.stopAll(); // u normalnom načinu CANCEL zaustavlja sve padove
     latched = {};
 }
@@ -481,6 +500,8 @@ void MainComponent::delButton()
         mode = Mode::Del;
     }
     else if (mode == Mode::Del) mode = Mode::Normal;
+    else if (mode == Mode::TruncSel) mode = Mode::Normal;
+    else if (mode == Mode::TruncConfirm) { const int t = truncTarget; mode = Mode::Normal; truncTarget = -1; if (t >= 0) doTruncate (t); }
     else if (mode == Mode::DelSel)
     {
         const int s = delTarget;
@@ -489,40 +510,85 @@ void MainComponent::delButton()
     }
 }
 
-// MARK: START marker je na početku sempla čim se sempl učita; dok pad svira, MARK postavlja END
-// marker na mjestu reprodukcije (Shift + MARK pomiče START). Kad pad ne svira, MARK uključuje /
-// isključuje označeni dio.
-void MainComponent::markButton (bool setStart)
+// MARK po uputama za SP-202:
+//  MARK (trepće) → pad: sempl svira od početka → MARK = START (pad + MARK zajedno = sam početak)
+//  → MARK = END. Drži MARK + pad: svira od postojećeg START-a i postavlja se samo END.
+//  Drži DEL + MARK → pad → DEL: trajno rezanje (truncate).
+void MainComponent::markButton()
 {
-    const int s = slotOf (cur);
-    auto smp = samples[(size_t) s];
-    if (smp == nullptr) { flash ("---"); return; }
-    if (mode != Mode::Normal && mode != Mode::Mark) return;
-    mode = Mode::Normal;
-    auto& c = cfg[(size_t) s];
-    if (c.markStart < 0) c.markStart = 0;
-    if (engine.isPlaying (s))
+    const double now = nowMs();
+    if (delHeld && (mode == Mode::Normal || mode == Mode::Del || mode == Mode::DelSel))
     {
-        const int pos = juce::jlimit (0, smp->length(), (int) std::round (engine.position (s)));
-        const int minLen = (int) (smp->sampleRate * 0.02);
-        if (setStart)
-        {
-            c.markStart = pos;
-            if (c.markEnd >= 0 && c.markEnd - c.markStart < minLen) c.markEnd = -1;
-            flash ("St", 700);
-        }
-        else
-        {
-            if (pos - c.markStart < minLen) { flash ("Err"); return; }
-            c.markEnd = pos;
-            flash ("End", 700);
-        }
-        c.markOn = c.markEnd > c.markStart;
-        saveSoon();
+        bool any = false;
+        for (int p = 0; p < 8; ++p) any = any || samples[(size_t) slotOf (p)] != nullptr;
+        if (! any) { mode = Mode::Normal; flash ("---"); return; }
+        mode = Mode::TruncSel; truncTarget = -1;
         return;
     }
-    if (c.markEnd > c.markStart) { c.markOn = ! c.markOn; saveSoon(); }
-    else flash ("---");
+    switch (mode)
+    {
+        case Mode::Normal: mode = Mode::MarkWait; markSlot = -1; return;
+        case Mode::MarkWait: mode = Mode::Normal; return;                 // ponovni MARK = odustani
+        case Mode::MarkStart:
+        {
+            // START: na mjestu reprodukcije; ako su pad i MARK pritisnuti zajedno, sam početak
+            const bool together = now - markPadTime < 200.0 || held[(size_t) markSlot];
+            markStartTmp = together || ! engine.isPlaying (markSlot) ? 0 : (int) std::round (engine.position (markSlot));
+            mode = Mode::MarkEnd;
+            flash ("St", 600);
+            return;
+        }
+        case Mode::MarkEnd:
+        {
+            auto smp = samples[(size_t) markSlot];
+            if (smp == nullptr) { mode = Mode::Normal; return; }
+            int a = markStartTmp;
+            int b = engine.isPlaying (markSlot) ? (int) std::round (engine.position (markSlot)) : smp->length();
+            if (a > b) std::swap (a, b);
+            mode = Mode::Normal;
+            engine.stop (markSlot);
+            if (b - a < (int) (smp->sampleRate * 0.02)) { flash ("Err"); return; }
+            auto& c = cfg[(size_t) markSlot];
+            c.markStart = a; c.markEnd = juce::jmin (b, smp->length()); c.markOn = true;
+            saveSoon();
+            flash ("End", 700);
+            return;
+        }
+        default: return;
+    }
+}
+
+void MainComponent::doTruncate (int slot)
+{
+    auto smp = samples[(size_t) slot];
+    auto& c = cfg[(size_t) slot];
+    if (smp == nullptr || ! (c.markEnd > c.markStart && c.markStart >= 0)) { flash ("---"); return; }
+    const int a = juce::jlimit (0, smp->length() - 1, c.markStart), b = juce::jlimit (a + 1, smp->length(), c.markEnd);
+    SampleData::Ptr ns = new SampleData();
+    ns->buffer.setSize (smp->buffer.getNumChannels(), b - a);
+    for (int ch = 0; ch < smp->buffer.getNumChannels(); ++ch) ns->buffer.copyFrom (ch, 0, smp->buffer, ch, a, b - a);
+    ns->sampleRate = smp->sampleRate; ns->quality = smp->quality; ns->name = smp->name;
+    engine.stop (slot);
+    storeSample (slot, ns);              // višak je trajno izbrisan, memorija oslobođena
+    c.markStart = c.markEnd = -1; c.markOn = false;
+    saveSoon();
+    flash ("trn", 900);
+}
+
+// BPM postavljen prije snimanja: END tako da sempl traje cijeli broj otkucaja (petlja sjeda u ritam)
+void MainComponent::autoLoopPoints (int slot)
+{
+    auto smp = samples[(size_t) slot];
+    if (smp == nullptr || seqBpm <= 0) return;
+    const double beat = smp->sampleRate * 60.0 / seqBpm;
+    double beats = std::round (smp->length() / beat);
+    if (beats * beat > smp->length()) beats = std::floor (smp->length() / beat);
+    if (beats < 1) return;
+    auto& c = cfg[(size_t) slot];
+    c.markStart = 0;
+    c.markEnd = juce::jmin (smp->length(), (int) std::llround (beats * beat));
+    c.markOn = true;
+    c.bpm = seqBpm;
 }
 
 void MainComponent::stopEverything()
@@ -698,9 +764,9 @@ void MainComponent::press (Ctl c, const juce::MouseEvent* e)
             break;
         case Tap: tap(); break;
         case Mode1: case Mode2: case Mode3: case Mode4: case Mode5: modeButton (c - Mode1); break;
-        case BtnDel: delButton(); break;
+        case BtnDel: delHeld = true; delButton(); break;
         case BtnRec: recButton(); break;
-        case BtnMark: markButton (e != nullptr && e->mods.isShiftDown()); break;
+        case BtnMark: markHeld = true; markButton(); break;
         case BtnCancel: cancel(); break;
         case BtnRemain: remainHeld = true; break;
         case BtnAB: bankButton (false); break;
@@ -728,6 +794,8 @@ void MainComponent::release (Ctl c)
 {
     if (c >= Pad1 && c <= Pad8) padUp (c - Pad1);
     if (c == BtnRemain) remainHeld = false;
+    if (c == BtnMark) markHeld = false;
+    if (c == BtnDel) delHeld = false;
     if (c == ArrowUp || c == ArrowDown) arrowDir = 0;
 }
 
@@ -807,6 +875,12 @@ static const int padKeys[8] { '1', '2', '3', '4', '5', '6', '7', '8' };
 
 bool MainComponent::keyStateChanged (bool)
 {
+    // MARK (M) i DEL (Delete) se mogu držati, kao tipke na uređaju (čita se prije padova)
+    const bool mDown = juce::KeyPress::isKeyCurrentlyDown ('M'), dDown = juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::deleteKey);
+    markHeld = mDown || fs.pressed[BtnMark];
+    delHeld = dDown || fs.pressed[BtnDel];
+    if (! mDown) markKeyLatch = false;
+    if (! dDown) delKeyLatch = false;
     bool used = false;
     for (int p = 0; p < 8; ++p)
     {
@@ -836,7 +910,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
     else if (k == juce::KeyPress::F5Key) fxButton (Fx::Filter2);
     else if (k == juce::KeyPress::F6Key) fxButton (Fx::RingMod);
     else if (k == juce::KeyPress::escapeKey) cancel();
-    else if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) delButton();
+    else if (k == juce::KeyPress::deleteKey) { if (! delKeyLatch) { delKeyLatch = true; delButton(); } }   // bez ponavljanja dok se drži
+    else if (k == juce::KeyPress::backspaceKey) delButton();
     else if (k == juce::KeyPress::upKey) setCurBpm (curBpm() + (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::downKey) setCurBpm (curBpm() - (k.getModifiers().isShiftDown() ? 0.1 : 1.0));
     else if (k == juce::KeyPress::tabKey) bankButton (k.getModifiers().isShiftDown());
@@ -862,7 +937,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& k)
             case 'S': sourceButton(); break;
             case 'T': tap(); break;
             case 'R': recButton(); break;
-            case 'M': markButton (k.getModifiers().isShiftDown()); break;
+            case 'M': if (! markKeyLatch) { markKeyLatch = true; markButton(); } break;
             case 'P': pcButton(); break;
             case '?': showHelp(); break;
             case 'Q': break;
@@ -1076,7 +1151,6 @@ void MainComponent::pastePad (int slot)
         // provjera memorije (interna za A/B, kartica za C/D)
         const bool card = isCardBank (slot / padsPerBank);
         if (card && ! cardInserted) { flash ("no", 1000); return; }
-        // kopija dijeli isti sempl, pa ne troši dodatnu memoriju ako je original u istoj memoriji
         if (usedSecWith (card, slot, clipSample.get()) > capacitySec (card) + 1e-6) { flash ("FUL", 1200); return; }
         engine.stop (slot);
         storeSample (slot, clipSample);   // semplovi se ne mijenjaju, pa se mogu dijeliti
@@ -1226,7 +1300,7 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
     xml->setAttribute ("volume", volume); xml->setAttribute ("recLevel", recLevel);
     xml->setAttribute ("cardInserted", cardInserted); xml->setAttribute ("cardMB", cardMB);
     xml->setAttribute ("tvChannel", tvChannel);
-    xml->setAttribute ("seqBpm", seqBpm);
+    xml->setAttribute ("seqBpm", seqBpm); xml->setAttribute ("bpmSet", bpmTouched);
     xml->setAttribute ("editPat", editPat); xml->setAttribute ("songMode", songMode); xml->setAttribute ("patternMode", patternMode);
     {
         juce::StringArray sg;
@@ -1294,6 +1368,7 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         const auto sg = juce::StringArray::fromTokens (xml.getStringAttribute ("song"), ",", "");
         for (int i = 0; i < 32; ++i) engine.songSetSlot (i, i < sg.size() ? juce::jlimit (-1, 7, sg[i].getIntValue()) : -1);
     }
+    bpmTouched = xml.getBoolAttribute ("bpmSet", false);
     editPat = juce::jlimit (0, 7, xml.getIntAttribute ("editPat"));
     songMode = xml.getBoolAttribute ("songMode"); patternMode = xml.getBoolAttribute ("patternMode");
     engine.setSongMode (songMode);
@@ -1327,9 +1402,6 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         }
     }
     if (isCardBank (bank) && ! cardInserted) bank = 0;
-    for (int sl = 0; sl < numSlots; ++sl)
-        if (samples[(size_t) sl] != nullptr && cfg[(size_t) sl].markStart < 0) cfg[(size_t) sl].markStart = 0;   // START marker
-    shareIdenticalSamples();
 }
 
 void MainComponent::saveAll()
@@ -1477,7 +1549,7 @@ void MainComponent::clearProject()
     stopPreview();
     for (int s = 0; s < numSlots; ++s) { removeSample (s); cfg[(size_t) s] = {}; }
     engine.seqClearAll();
-    seqBpm = 120; seqPage = 0; seqRec = false;
+    seqBpm = 120; seqPage = 0; seqRec = false; bpmTouched = false;
     editPat = 0; songMode = false; patternMode = false;
     engine.setSongMode (false); engine.seqSelectPattern (0);
     engine.seqSetBpm (seqBpm);
