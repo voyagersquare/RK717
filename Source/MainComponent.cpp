@@ -159,7 +159,7 @@ void MainComponent::updateFace()
     s.power = power;
     s.display = power ? displayText() : "   ";
     s.bank = (char) ('A' + bank);
-    s.volume = volume; s.control = knobValue();
+    s.volume = cfg[(size_t) slotOf (cur)].vol; s.control = knobValue();   // VOLUME = glasnoća trenutnog pada
     s.cardIn = cardInserted;
     s.inputActive = engine.isComputerInput() || mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording || source || monitor;
     s.peak = now < peakUntil;
@@ -591,9 +591,21 @@ void MainComponent::setControl (float v)
     saveSoon();
 }
 
+void MainComponent::setPadVolume (float v)
+{
+    cfg[(size_t) slotOf (cur)].vol = juce::jlimit (0.0f, 1.0f, v);
+    syncFx();
+    flash (juce::String (juce::roundToInt (cfg[(size_t) slotOf (cur)].vol * 99)), 900);
+    saveSoon();
+}
+
 void MainComponent::syncFx()
 {
-    for (int s = 0; s < numSlots; ++s) engine.setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
+    for (int s = 0; s < numSlots; ++s)
+    {
+        engine.setSlotFx (s, cfg[(size_t) s].fx, cfg[(size_t) s].fxCtl);
+        engine.setSlotGain (s, padGain (cfg[(size_t) s].vol));
+    }
     const auto& c = cfg[(size_t) slotOf (cur)];
     engine.setSourceFx (c.fx, c.fxCtl);
 }
@@ -659,7 +671,7 @@ void MainComponent::mouseDown (const juce::MouseEvent& e)
     dragCtl = c;
     if (c == KnobVolume || c == KnobControl)
     {
-        dragStartValue = c == KnobVolume ? volume : knobValue();
+        dragStartValue = c == KnobVolume ? cfg[(size_t) slotOf (cur)].vol : knobValue();
         dragStartY = e.getPosition().y;
         return;
     }
@@ -672,7 +684,7 @@ void MainComponent::mouseDrag (const juce::MouseEvent& e)
     if (dragCtl != KnobVolume && dragCtl != KnobControl) return;
     const float sens = e.mods.isShiftDown() ? 600.0f : 160.0f;
     const float v = juce::jlimit (0.0f, 1.0f, dragStartValue + (dragStartY - e.getPosition().y) / (sens * proj().K));
-    if (dragCtl == KnobVolume) { volume = v; engine.setVolume (v * v * 1.4f); saveSoon(); }
+    if (dragCtl == KnobVolume) setPadVolume (v);
     else setControl (v);
 }
 
@@ -690,7 +702,7 @@ void MainComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::Mouse
 {
     const Ctl c = face.hitTest (toFace (e.position));
     const float d = (w.deltaY > 0 ? 1.0f : -1.0f) * 0.02f;
-    if (c == KnobVolume) { volume = juce::jlimit (0.0f, 1.0f, volume + d); engine.setVolume (volume * volume * 1.4f); saveSoon(); }
+    if (c == KnobVolume) setPadVolume (cfg[(size_t) slotOf (cur)].vol + d);
     else if (c == KnobControl) setControl (knobValue() + d);
 }
 
@@ -1129,7 +1141,7 @@ std::unique_ptr<juce::XmlElement> MainComponent::projectXml() const
         e->setAttribute ("markOn", c.markOn); e->setAttribute ("markStart", c.markStart); e->setAttribute ("markEnd", c.markEnd);
         e->setAttribute ("bpm", c.bpm);
         e->setAttribute ("seq", engine.seqSlotToHex (s));
-        e->setAttribute ("fx", (int) c.fx); e->setAttribute ("fxCtl", c.fxCtl);
+        e->setAttribute ("fx", (int) c.fx); e->setAttribute ("fxCtl", c.fxCtl); e->setAttribute ("vol", c.vol);
         if (samples[(size_t) s] != nullptr) { e->setAttribute ("quality", (int) samples[(size_t) s]->quality); e->setAttribute ("name", samples[(size_t) s]->name); }
     }
     return xml;
@@ -1159,6 +1171,7 @@ void MainComponent::applyProjectXml (const juce::XmlElement& xml, const std::fun
         engine.seqSlotFromHex (s, e->getStringAttribute ("seq"));
         c.fx = (Fx) juce::jlimit (0, 6, e->getIntAttribute ("fx"));
         c.fxCtl = (float) e->getDoubleAttribute ("fxCtl", 0.5);
+        c.vol = (float) e->getDoubleAttribute ("vol", 0.8);
         if (! e->hasAttribute ("quality")) continue;
         const auto wav = wavFor (name);
         juce::AudioBuffer<float> buf; double sr; juce::String err;
@@ -1663,6 +1676,7 @@ TvState MainComponent::tvState()
         t.info = juce::String (t.sample->length() / t.sample->sampleRate, 2) + " s   " + qualityName (t.sample->quality)
                + (t.sample->isStereo() ? "   STEREO" : "   MONO") + "   BPM " + fmtBpm (curBpm())
                + (c.loop ? "   LOOP" : "") + (c.gate ? "   GATE" : "") + (c.reverse ? "   REVERSE" : "")
+               + "   VOL " + juce::String (juce::roundToInt (c.vol * 99))
                + (c.fx != Fx::None ? "   FX " + juce::String (juce::StringArray { "", "PITCH", "TIME", "DELAY", "FILTER 1", "FILTER 2", "RING MOD" }[(int) c.fx]) : juce::String());
     }
     t.len = seqLen; t.page = seqPage; t.curStep = engine.seqCurrentStep();
@@ -1727,7 +1741,7 @@ bool MainComponent::handleTv (const juce::MouseEvent& e)
         case TvHit::VolDown: case TvHit::VolUp:
             volume = juce::jlimit (0.0f, 1.0f, volume + (hit == TvHit::VolUp ? 0.05f : -0.05f));
             engine.setVolume (volume * volume * 1.4f);
-            tvOsdShow ("VOLUME", volume);
+            tvOsdShow ("MASTER VOL", volume);
             saveSoon(); break;
         case TvHit::SeqPlay: seqTogglePlay(); break;
         case TvHit::SeqRec: seqRec = ! seqRec; break;

@@ -91,6 +91,8 @@ Engine::Engine()
     for (auto& p : playing) p.store (false);
     for (auto& t : slotFxType) t.store (0);
     for (auto& c : slotFxCtl) c.store (0.5f);
+    for (auto& g : slotGain) g.store (1.0f);
+    slotGainS.fill (1.0);
     for (auto& b : seqBits) { b[0].store (0); b[1].store (0); }
     for (auto& k : seqSkip) k.store (-1);
     for (auto& p : positions) p.store (0);
@@ -510,7 +512,14 @@ void Engine::renderVoices (float* outL, float* outR, int n)
             fx.process (vL.data(), vR.data(), n, type, c, sr);
         else fx.tail = 0;
 
-        for (int k = 0; k < n; ++k) { outL[k] += vL[(size_t) k]; outR[k] += vR[(size_t) k]; }
+        // glasnoća samo ovog pada (izglađena), nakon efekta pa utječe i na rep jeke
+        const double gt = slotGain[s].load();
+        double& gs = slotGainS[s];
+        for (int k = 0; k < n; ++k)
+        {
+            gs += (gt - gs) * 0.003;
+            outL[k] += (float) (vL[(size_t) k] * gs); outR[k] += (float) (vR[(size_t) k] * gs);
+        }
     }
 }
 

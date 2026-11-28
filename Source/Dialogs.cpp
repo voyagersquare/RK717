@@ -213,6 +213,10 @@ REMAIN / CURRENT PAD
   Drži REMAIN: zaslon pokazuje preostale sekunde. Drži REMAIN i pritisni pad =
   odabir trenutnog pada bez zvuka.
 
+VOLUME (sampler) — glasnoća TRENUTNOG pada
+  Svaki pad ima svoju glasnoću; kad odabereš drugi pad, VOLUME pokazuje njegovu vrijednost
+  (zaslon kratko pokaže broj 0–99, 79 = izvorna glasnoća). Ukupna glasnoća je VOL – + na televizoru.
+
 EFEKTI — svaki pad ima SVOJ efekt
   Tipka efekta uključuje / isključuje efekt na TRENUTNOM padu (zadnji pritisnuti ili odabran
   s REMAIN + pad). Ostali padovi i sekvenca na televizoru ostaju bez promjene.
@@ -250,7 +254,7 @@ TELEVIZOR (desno na stolu)
   POWER / STAND BY — pali i gasi ekran (lampica: zelena = radi, crvena = ugašen).
   CH ▼ ▲ ili MENU — kanal 1 WAVE (valni oblik trenutnog pada, MARK točke, pozicija reprodukcije)
                     ili kanal 2 SEQ (step sekvencer).
-  VOL – + — glavna glasnoća (traka na ekranu).
+  VOL – + — UKUPNA glasnoća svih padova (traka MASTER VOL na ekranu).
 
 STEP SEKVENCER (kanal 2)
   Redovi su 8 padova trenutne banke (A/B, C/D), stupci su koraci (šesnaestinke).

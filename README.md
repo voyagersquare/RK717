@@ -21,7 +21,7 @@ Gore lijevo na stolu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project�
 
 Desno na stolu stoji stari CRT televizor **RK-TV**:
 - **CH ▼ ▲ / MENU** prebacuje kanal: **CH 01 WAVE** (valni oblik trenutnog pada s MARK točkama i pozicijom reprodukcije) ili **CH 02 SEQ** (step sekvencer).
-- **VOL – +** mijenja glavnu glasnoću (traka na ekranu), **POWER / STAND BY** pali i gasi ekran.
+- **VOL – +** mijenja ukupnu glasnoću svih padova (traka MASTER VOL na ekranu), **POWER / STAND BY** pali i gasi ekran.
 
 Step sekvencer (kanal 2):
 - Tempo je zajednički: BPM na zaslonu samplera (TAP, ▲/▼) i BPM na televizoru su isti.
@@ -44,7 +44,7 @@ Step sekvencer (kanal 2):
 
 | Kontrola | Funkcija |
 |---|---|
-| **VOLUME** | glavna glasnoća |
+| **VOLUME** | glasnoća **trenutnog pada** (svaki pad ima svoju; 79 = izvorna glasnoća). Ukupna glasnoća svih padova je **VOL – +** na televizoru |
 | **Efekti** | **svaki pad ima svoj efekt**: tipka efekta uključuje ga samo na trenutnom padu (zadnji pritisnuti), pa ne utječe na ostale padove ni na sekvencu |
 | **CONTROL** | parametar efekta trenutnog pada (pomakne se na vrijednost pada kad ga odabereš); u REC načinu služi kao **REC LEVEL** (s lampicom **PEAK**) |
 | **PITCH** | visina tona ±12 polutonova, tempo se ne mijenja |

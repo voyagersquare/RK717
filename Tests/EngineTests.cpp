@@ -126,6 +126,27 @@ int main()
         e.setSlotFx (4, Fx::None, 0.5f);
     }
 
+    // ---- glasnoća po padu: pad 0 na pola, pad 1 nepromijenjen ----
+    {
+        auto peakOf = [&] (Engine& en, int slot)
+        {
+            std::vector<float> zi (256, 0.0f), l (256), r (256);
+            en.play (slot, smp, {});
+            float pk = 0;
+            for (int b = 0; b < 40; ++b) { en.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256); if (b > 4) for (auto v : l) pk = std::max (pk, std::abs (v)); }
+            en.stopAll();
+            for (int b = 0; b < 4; ++b) en.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256);
+            return pk;
+        };
+        Engine a; a.prepare (sr, 512); a.setVolume (0.5f);
+        Engine b; b.prepare (sr, 512); b.setVolume (0.5f);
+        b.setSlotGain (0, 0.5f);
+        for (int i = 0; i < 4; ++i) { std::vector<float> zi (256, 0.0f), l (256), r (256); b.processBlock (zi.data(), zi.data(), l.data(), r.data(), 256); }
+        const float full = peakOf (a, 0), half = peakOf (b, 0);
+        CHECK (std::abs (half / full - 0.5f) < 0.02f);
+        CHECK (std::abs (peakOf (b, 1) - peakOf (a, 1)) < 1e-6f);
+    }
+
     // ---- efekt jednog pada NE utječe na drugi pad ----
     {
         auto renderPad = [&] (Engine& en, int slot)
