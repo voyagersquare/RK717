@@ -174,6 +174,7 @@ void MainComponent::updateFace()
     s.display = power ? displayText() : "   ";
     s.bank = (char) ('A' + bank);
     s.volume = cfg[(size_t) slotOf (cur)].vol; s.control = knobValue();   // VOLUME = glasnoća trenutnog pada
+    s.muteGroup = cfg[(size_t) slotOf (cur)].muteGroup;
     s.cardIn = cardInserted;
     s.inputActive = engine.isComputerInput() || mode == Mode::RecStandby || mode == Mode::RecArmed || mode == Mode::Recording || source || monitor;
     s.peak = now < peakUntil;
@@ -232,7 +233,7 @@ void MainComponent::updateFace()
     const bool changed = s.power != fs.power || s.display != fs.display || s.lit != fs.lit || s.padHas != fs.padHas
                       || s.bank != fs.bank || s.quality != fs.quality || s.stereo != fs.stereo || s.gate != fs.gate
                       || s.loop != fs.loop || s.reverse != fs.reverse || s.volume != fs.volume || s.control != fs.control
-                      || s.peak != fs.peak || s.cardIn != fs.cardIn || s.inputActive != fs.inputActive || s.tapBeat != fs.tapBeat;
+                      || s.peak != fs.peak || s.muteGroup != fs.muteGroup || s.cardIn != fs.cardIn || s.inputActive != fs.inputActive || s.tapBeat != fs.tapBeat;
     fs = s;
     if (changed) { faceDirty = true; repaint(); }
 }

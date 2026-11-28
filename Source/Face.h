@@ -34,6 +34,7 @@ struct FaceState
     int quality = 0; bool stereo = true, gate = false, loop = false, reverse = false;
     float volume = 0.7f, control = 0.5f;
     bool peak = false, cardIn = false, inputActive = false, tapBeat = false;
+    int muteGroup = 0;   // Mute Group trenutnog pada (0 = bez grupe)
 };
 
 class Face

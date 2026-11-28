@@ -475,6 +475,13 @@ void Face::paint (juce::Graphics& g, const FaceState& s)
         g.setGradientFill (juce::ColourGradient (C (0xff16161a), 0, d.getY(), C (0xff070708), 0, d.getBottom(), false));
         g.fillRoundedRectangle (d, 5);
         text (g, "BPM", R (98, 206, 40, 16), 13.0f, red, juce::Justification::centredLeft);
+        // Mute Group trenutnog pada (lijevo ispod BPM)
+        {
+            const bool on = s.power && s.muteGroup > 0;
+            const juce::String t = "grp:" + (s.muteGroup > 0 ? juce::String (s.muteGroup) : juce::String ("-"));
+            if (on) text (g, t, R (39, 226, 80, 20), 16.0f, col::legendOn.withAlpha (0.35f), juce::Justification::centredLeft);
+            text (g, t, R (40, 227, 80, 18), 16.0f, on ? col::legendOn : col::legendOff, juce::Justification::centredLeft);
+        }
         paintSeg (g, R (128, 206, 86, 40), s.display, s.power);
         paintButton (g, ArrowDown, juce::CharPointer_UTF8 ("\xe2\x96\xbc"), 1, s, 11.0f);
         paintButton (g, ArrowUp, juce::CharPointer_UTF8 ("\xe2\x96\xb2"), 1, s, 11.0f);

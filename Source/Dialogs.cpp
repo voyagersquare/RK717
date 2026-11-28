@@ -257,7 +257,8 @@ BANKE I MEMORIJA
   POLIFONIJA: najviše 4 zvuka istovremeno — peti utiša najstariji.
   MUTE GROUPS (nema ih na originalu): desni klik na pad → Mute Group → None / Group 1–8.
   Pad u grupi utiša druge padove iz iste grupe kad krene (rukom ili iz sekvencera);
-  padovi bez grupe ne režu jedan drugoga.
+  padovi bez grupe ne režu jedan drugoga. Na zaslonu (lijevo ispod BPM) piše grupa trenutnog
+  pada, npr. grp:1 (grp:- = bez grupe).
 
 DATOTEKE
   Desni klik na pad: učitaj WAV / AIFF / FLAC / OGG / MP3, izvezi WAV, obriši.
