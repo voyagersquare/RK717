@@ -165,6 +165,7 @@ private:
     juce::Point<float> toFace (juce::Point<float> screen) const;
     juce::Point<float> toScreen (juce::Point<float> face) const;
     void renderTable();
+    static void weathering (juce::Graphics& g, juce::Rectangle<float> door, float K);
 
     juce::AudioDeviceManager deviceManager;
     Engine engine;

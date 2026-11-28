@@ -271,7 +271,7 @@ COPY PAD / PASTE PAD
   Tipkovnica: Ctrl+C kopira trenutni pad, Ctrl+V ga lijepi na trenutni pad
   (trenutni pad = zadnji pritisnuti; bez zvuka se bira s REMAIN + pad).
 
-TELEVIZOR (ekran iznad samplera)
+TELEVIZOR (ekran desno od samplera)
   POWER / STAND BY — pali i gasi ekran (lampica: zelena = radi, crvena = ugašen).
   CH ▼ ▲ ili MENU — kanal 1 WAVE (valni oblik trenutnog pada, MARK točke, pozicija reprodukcije)
                     ili kanal 2 SEQ (step sekvencer).

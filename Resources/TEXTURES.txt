@@ -3,3 +3,9 @@ Brick wall texture (Resources/BrickWall.jpg)
 Based on "Large Red Bricks" by Rob Tuytel, Poly Haven (https://polyhaven.com/a/large_red_bricks).
 License: CC0 1.0 Universal (public domain). Diffuse, normal and AO maps were combined
 into one image lit from the upper left.
+
+Cabinet metal texture (Resources/CabinetMetal.jpg)
+
+Based on "Rusty Metal Sheet" by Amal Kumar, Poly Haven (https://polyhaven.com/a/rusty_metal_sheet).
+License: CC0 1.0 Universal (public domain). Diffuse, normal and AO maps were combined
+into one image lit from the upper left; scratches, rust and stains are drawn by the program.

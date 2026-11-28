@@ -1765,20 +1765,23 @@ void MainComponent::paintFileMenu (juce::Graphics& g)
 }
 
 // =========================================================================================
-// raspored: metalni ormarić na zidu od cigli; gore ekran televizora, dolje u sredini sampler
-// (gledano ravno, bez perspektive). Mjere su u jedinicama ploče samplera (480 × 680).
-static constexpr float cabW = 640.0f, cabLip = 22.0f, cabMargin = 26.0f, tvW = 520.0f, pipeH = 56.0f;
-static float tvH()   { return tvW * 0.66f; }
-static float doorH() { return cabMargin + tvH() + cabMargin + Face::H + 30.0f; }
+// raspored: vodoravni, istrošeni metalni ormarić preko gotovo cijelog zida; lijevo sampler, desno
+// ekran televizora (gledano ravno). Mjere su u jedinicama ploče samplera (480 × 680).
+static constexpr float cabMargin = 34.0f, cabGap = 30.0f, cabLip = 18.0f, pipeH = 34.0f, brickMargin = 30.0f;
+static float tvH() { return Face::H - 40.0f; }
+static float tvW() { return tvH() / 0.66f; }
+static float cabW() { return cabMargin + Face::W + cabGap + tvW() + cabMargin; }
+static float doorH() { return cabMargin + Face::H + cabMargin; }
 
 MainComponent::Projection MainComponent::proj() const
 {
     Projection p;
     const float totalH = cabLip + doorH() + pipeH;
-    p.K = juce::jmin (((float) getHeight() - 24.0f) / totalH, (float) getWidth() * 0.9f / (cabW + 40.0f));
+    p.K = juce::jmin (((float) getWidth() - 2.0f * brickMargin) / (cabW() + 16.0f), ((float) getHeight() - 2.0f * brickMargin) / totalH);
+    const float left = ((float) getWidth() - cabW() * p.K) * 0.5f;
     const float top = ((float) getHeight() - totalH * p.K) * 0.5f;
-    p.offX = (float) getWidth() * 0.5f - Face::W * 0.5f * p.K;
-    p.offY = top + (cabLip + cabMargin + tvH() + cabMargin) * p.K;
+    p.offX = left + cabMargin * p.K;
+    p.offY = top + (cabLip + cabMargin) * p.K;
     return p;
 }
 
@@ -1804,14 +1807,21 @@ void MainComponent::resized()
 void MainComponent::layoutTv()
 {
     const auto p = proj();
-    const float x = (float) getWidth() * 0.5f - tvW * 0.5f * p.K;
-    const float y = p.offY - (cabMargin + tvH()) * p.K;
-    tv.setFront ({ x, y, tvW * p.K, tvH() * p.K });
+    const float x = p.offX + (Face::W + cabGap) * p.K;
+    const float y = p.offY + (Face::H - tvH()) * 0.5f * p.K;
+    tv.setFront ({ x, y, tvW() * p.K, tvH() * p.K });
 }
 
 // ---------------- zid od cigli, metalni ormarić, cijevi i sjene (crta se jednom) ----------------
 // Zid: fotografska tekstura "Large Red Bricks" (Poly Haven, Rob Tuytel, CC0), unaprijed osvijetljena
 // suncem iz gornjeg lijevog kuta (vidi Resources/TEXTURES.txt). Sunce baca oštre sjene udesno i dolje.
+static juce::Image metalTexture()
+{
+    // "Rusty Metal Sheet" (Poly Haven, Amal Kumar, CC0), unaprijed osvijetljen
+    static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::CabinetMetal_jpg, BinaryData::CabinetMetal_jpgSize);
+    return img;
+}
+
 static juce::Image brickTexture()
 {
     static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::BrickWall_jpg, BinaryData::BrickWall_jpgSize);
@@ -1869,51 +1879,27 @@ void MainComponent::renderTable()
 
     const auto p = proj();
     const float K = p.K;
-    const float cx = (float) w * 0.5f;
-    const float top = p.offY - (cabLip + cabMargin + tvH() + cabMargin) * K;
-    juce::Rectangle<float> door (cx - cabW * 0.5f * K, top + cabLip * K, cabW * K, doorH() * K);
-    juce::Rectangle<float> lip (door.getX() - 8 * K, top, door.getWidth() + 16 * K, cabLip * K);
-    const float sunDX = cabW * 0.30f * K, sunDY = 40.0f * K;   // pomak sjene (sunce gore lijevo)
+    juce::Rectangle<float> door (p.offX - cabMargin * K, p.offY - cabMargin * K, cabW() * K, doorH() * K);
+    juce::Rectangle<float> lip (door.getX() - 8 * K, door.getY() - cabLip * K, door.getWidth() + 16 * K, cabLip * K);
 
-    // ---- sjene na zidu: pjegavo lišće gore lijevo, puzavice, ormarić ----
+    // ---- oštra sjena ormarića na ciglama (sunce gore lijevo), nazubljen rub od puzavice ----
     {
-        juce::Path leaves;
-        juce::Random rnd (77);
-        for (int i = 0; i < 70; ++i)
-        {
-            const float lx = rnd.nextFloat() * (float) w * 0.22f, ly = rnd.nextFloat() * (float) h * 0.75f;
-            const float sz = (8.0f + rnd.nextFloat() * 22.0f) * K;
-            juce::Path l; l.addEllipse (-sz * 0.5f, -sz * 0.22f, sz, sz * 0.44f);
-            l.applyTransform (juce::AffineTransform::rotation (rnd.nextFloat() * 3.14f).translated (lx, ly));
-            leaves.addPath (l);
-        }
-        // grane puzavice lijevo i desno (sjena je pomaknuta udesno-dolje)
-        auto vine = [&leaves, K] (juce::Point<float> a, juce::Point<float> b, float bend, float th)
-        {
-            juce::Path v; v.startNewSubPath (a); v.quadraticTo ((a + b) * 0.5f + juce::Point<float> (bend, 0), b);
-            juce::Path st; juce::PathStrokeType (th * K).createStrokedPath (st, v);
-            leaves.addPath (st);
-        };
-        vine ({ w * 0.05f, 0 }, { w * 0.09f, h * 0.72f }, w * 0.02f, 3.0f);
-        vine ({ w * 0.03f, h * 0.1f }, { w * 0.07f, h * 0.6f }, -w * 0.03f, 2.0f);
-        vine ({ w * 0.76f, 0 }, { w * 1.02f, h * 0.78f }, w * 0.04f, 2.5f);
-        castShadow (g, leaves, w, h, 0.38f, 2.0f * K);
-
-        // ormarić: oštra sjena udesno i dolje, s nazubljenim rubom od puzavice (kao na slici)
         juce::Path cs;
-        const float x0 = lip.getRight() - 2 * K, y0 = lip.getY() + 4 * K, y1 = door.getBottom() + sunDY * 0.6f;
-        cs.startNewSubPath (x0, y0);
-        const int steps = 90;
+        const float dx = 26 * K, dy = 26 * K;
+        const float x0 = lip.getRight(), y0 = lip.getY() + dy * 0.5f;
+        cs.startNewSubPath (x0 - 4 * K, lip.getY());
+        const int steps = 80;
         for (int i = 0; i <= steps; ++i)
         {
             const float t = (float) i / steps;
-            const float y = y0 + sunDY * 0.4f + (y1 - y0) * t;
-            const float x = x0 + sunDX * (1.0f - 0.25f * t) + jag (t, 1.3f) * sunDX * 0.22f;
-            cs.lineTo (x, y);
+            cs.lineTo (x0 + dx + jag (t, 1.3f) * dx * 0.5f, y0 + (door.getBottom() + dy - y0) * t);
         }
-        cs.lineTo (door.getCentreX(), y1);
-        cs.lineTo (door.getCentreX(), door.getBottom());
-        cs.lineTo (x0, door.getBottom());
+        for (int i = 0; i <= steps; ++i)
+        {
+            const float t = (float) i / steps;
+            cs.lineTo (x0 + dx - (door.getWidth() + 8 * K) * t, door.getBottom() + dy + jag (t, 4.1f) * dy * 0.4f);
+        }
+        cs.lineTo (door.getX() + dx, door.getBottom());
         cs.closeSubPath();
         castShadow (g, cs, w, h, 0.55f, 3.0f * K);
     }
@@ -1922,140 +1908,204 @@ void MainComponent::renderTable()
     auto pipe = [&g, K] (const juce::Path& path, float thick)
     {
         g.setColour (C (0x70000000)); g.strokePath (path, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded), juce::AffineTransform::translation (8 * K, 10 * K));
-        g.setColour (C (0xff878b8e)); g.strokePath (path, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour (C (0x90ffffff)); g.strokePath (path, juce::PathStrokeType (thick * 0.22f), juce::AffineTransform::translation (-thick * 0.2f, -thick * 0.2f));
-        g.setColour (C (0x50000000)); g.strokePath (path, juce::PathStrokeType (thick * 0.25f), juce::AffineTransform::translation (thick * 0.25f, thick * 0.25f));
+        g.setColour (C (0xff7d7a76)); g.strokePath (path, juce::PathStrokeType (thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (C (0x80ffffff)); g.strokePath (path, juce::PathStrokeType (thick * 0.22f), juce::AffineTransform::translation (-thick * 0.2f, -thick * 0.2f));
+        g.setColour (C (0x608a4a1e)); g.strokePath (path, juce::PathStrokeType (thick * 0.3f), juce::AffineTransform::translation (thick * 0.2f, thick * 0.2f));
     };
     {
-        const float pt = 15 * K;
-        const float gx = door.getX() + door.getWidth() * 0.15f;
+        const float pt = 14 * K;
+        const float gx = door.getX() + door.getWidth() * 0.08f;
         juce::Path a; a.startNewSubPath (gx, door.getBottom());
-        a.lineTo (gx, door.getBottom() + pipeH * 0.5f * K);
-        a.quadraticTo (gx, door.getBottom() + pipeH * 0.85f * K, gx - 30 * K, door.getBottom() + pipeH * 0.85f * K);
-        a.lineTo (-10, door.getBottom() + pipeH * 0.85f * K);
+        a.lineTo (gx, door.getBottom() + pipeH * 0.45f * K);
+        a.quadraticTo (gx, door.getBottom() + pipeH * 0.8f * K, gx - 30 * K, door.getBottom() + pipeH * 0.8f * K);
+        a.lineTo (-10, door.getBottom() + pipeH * 0.8f * K);
         pipe (a, pt);
-        juce::Path b; b.startNewSubPath (door.getX() + door.getWidth() * 0.53f, door.getBottom()); b.lineTo (door.getX() + door.getWidth() * 0.53f, (float) h + 10);
+        juce::Path b; b.startNewSubPath (door.getX() + door.getWidth() * 0.62f, door.getBottom()); b.lineTo (door.getX() + door.getWidth() * 0.62f, (float) h + 10);
         pipe (b, pt * 0.6f);
-        // uvodnica i spojnica
-        g.setGradientFill (juce::ColourGradient (C (0xffc3c6c8), gx - pt, 0, C (0xff7d8184), gx + pt, 0, false));
-        g.fillRoundedRectangle (gx - pt * 0.9f, door.getBottom(), pt * 1.8f, 16 * K, 3 * K);
-        g.fillRoundedRectangle (gx - 52 * K, door.getBottom() + pipeH * 0.85f * K - pt * 0.7f, 24 * K, pt * 1.4f, 3 * K);
-        g.setColour (C (0x50000000));
-        for (int i = 0; i < 4; ++i) g.drawLine (gx - 50 * K + i * 6 * K, door.getBottom() + pipeH * 0.85f * K - pt * 0.7f, gx - 50 * K + i * 6 * K, door.getBottom() + pipeH * 0.85f * K + pt * 0.7f, 1.0f);
+        g.setGradientFill (juce::ColourGradient (C (0xffb3b0ab), gx - pt, 0, C (0xff6f6c68), gx + pt, 0, false));
+        g.fillRoundedRectangle (gx - pt * 0.9f, door.getBottom(), pt * 1.8f, 12 * K, 3 * K);
     }
 
-    // ---- vrata: glatki satinirani čelik s mekim odsjajem ----
+    // ---- vrata: istrošeni sivi lim (fotografska tekstura) ----
     {
-        g.setGradientFill (juce::ColourGradient (C (0xffa4a8aa), door.getX(), door.getY(), C (0xff767a7d), door.getRight(), door.getBottom(), false));
+        auto tex = metalTexture();
+        const float sc = door.getHeight() / (float) tex.getHeight() * 0.9f;
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (door.toNearestInt());
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        for (float x = door.getX(); x < door.getRight(); x += (float) tex.getWidth() * sc - 0.5f)
+            for (float y = door.getY(); y < door.getBottom(); y += (float) tex.getHeight() * sc - 0.5f)
+                g.drawImageTransformed (tex, juce::AffineTransform::scale (sc).translated (x, y));
+        // svjetlo gore lijevo, tamnije dolje desno
+        g.setGradientFill (juce::ColourGradient (C (0x28fff2d8), door.getX(), door.getY(), C (0x30000000), door.getRight(), door.getBottom(), false));
         g.fillRect (door);
-        // široki meki odsjaj neba gore lijevo/sredina (kao na slici)
-        juce::ColourGradient hl (C (0x3cffffff), door.getX() + door.getWidth() * 0.35f, door.getY() + door.getHeight() * 0.18f,
-                                 C (0x00ffffff), door.getX() + door.getWidth() * 0.35f, door.getY() + door.getHeight() * 0.18f + door.getHeight() * 0.55f, true);
-        g.setGradientFill (hl);
-        g.fillRect (door);
-        juce::Random rnd (9);   // vrlo fino zrno metala
-        for (int i = 0; i < (int) (door.getWidth() * door.getHeight() / 40); ++i)
-        {
-            g.setColour ((rnd.nextBool() ? C (0xffffffff) : C (0xff000000)).withAlpha (0.025f + rnd.nextFloat() * 0.03f));
-            g.fillRect (door.getX() + rnd.nextFloat() * door.getWidth(), door.getY() + rnd.nextFloat() * door.getHeight(), 1.0f, 1.0f + rnd.nextFloat() * 3.0f);
-        }
-        // svijetli lijevi rub (sunce), tamni desni rub, sjena nadstrešnice
-        g.setGradientFill (juce::ColourGradient (C (0xb0ffffff), door.getX(), 0, C (0x00ffffff), door.getX() + 6 * K, 0, false));
+        weathering (g, door, K);
+        // rubovi vrata: svijetli lijevi, tamni desni, sjena nadstrešnice
+        g.setGradientFill (juce::ColourGradient (C (0x90ffffff), door.getX(), 0, C (0x00ffffff), door.getX() + 6 * K, 0, false));
         g.fillRect (door.withWidth (6 * K));
-        g.setGradientFill (juce::ColourGradient (C (0x00000000), door.getRight() - 10 * K, 0, C (0x70000000), door.getRight(), 0, false));
+        g.setGradientFill (juce::ColourGradient (C (0x00000000), door.getRight() - 10 * K, 0, C (0x80000000), door.getRight(), 0, false));
         g.fillRect (door.withLeft (door.getRight() - 10 * K));
-        g.setGradientFill (juce::ColourGradient (C (0x80000000), 0, door.getY(), C (0x00000000), 0, door.getY() + 12 * K, false));
+        g.setGradientFill (juce::ColourGradient (C (0x90000000), 0, door.getY(), C (0x00000000), 0, door.getY() + 12 * K, false));
         g.fillRect (door.withHeight (12 * K));
-        g.setColour (C (0xff5f6366)); g.drawRect (door, 1.2f);
+        g.setColour (C (0xff4a4744)); g.drawRect (door, 1.4f);
     }
-    // ---- nadstrešnica ----
+    // ---- nadstrešnica (s hrđom po rubu) ----
     {
-        g.setColour (C (0xff7d8184)); g.fillRect (lip.withTop (lip.getBottom() - 5 * K));
-        g.setGradientFill (juce::ColourGradient (C (0xffe4e6e7), 0, lip.getY(), C (0xffa7abae), 0, lip.getBottom() - 5 * K, false));
+        g.setColour (C (0xff6a6764)); g.fillRect (lip.withTop (lip.getBottom() - 5 * K));
+        g.setGradientFill (juce::ColourGradient (C (0xffcfcfcc), 0, lip.getY(), C (0xff98968f), 0, lip.getBottom() - 5 * K, false));
         g.fillRect (lip.withBottom (lip.getBottom() - 5 * K));
-        g.setColour (C (0xddffffff)); g.drawLine (lip.getX(), lip.getY() + 0.8f, lip.getRight(), lip.getY() + 0.8f, 1.5f);
+        juce::Random rnd (5);
+        for (int i = 0; i < 40; ++i)
+        {
+            g.setColour (C (0xff8a4a1e).withAlpha (0.2f + rnd.nextFloat() * 0.4f));
+            g.fillEllipse (lip.getX() + rnd.nextFloat() * lip.getWidth(), lip.getBottom() - 6 * K - rnd.nextFloat() * 6 * K, (3 + rnd.nextFloat() * 14) * K, (1.5f + rnd.nextFloat() * 3) * K);
+        }
+        g.setColour (C (0xccffffff)); g.drawLine (lip.getX(), lip.getY() + 0.8f, lip.getRight(), lip.getY() + 0.8f, 1.5f);
     }
-    // ---- šarke lijevo i brava desno (sa svojim sjenama) ----
+    // ---- šarke lijevo i brava desno, s curenjem hrđe ispod ----
+    auto rustDrip = [&g] (float x, float y, float width, float len)
+    {
+        g.setGradientFill (juce::ColourGradient (C (0xb07a3a14), x, y, C (0x007a3a14), x, y + len, false));
+        juce::Path d; d.startNewSubPath (x - width * 0.5f, y); d.lineTo (x + width * 0.5f, y);
+        d.quadraticTo (x + width * 0.3f, y + len * 0.6f, x + width * 0.1f, y + len); d.lineTo (x - width * 0.1f, y + len);
+        d.quadraticTo (x - width * 0.35f, y + len * 0.5f, x - width * 0.5f, y); d.closeSubPath();
+        g.fillPath (d);
+    };
     auto screw = [&g, K] (float x, float y)
     {
-        g.setColour (C (0xff6d7174)); g.fillEllipse (x - 3 * K, y - 3 * K, 6 * K, 6 * K);
-        g.setColour (C (0xffe0e2e3)); g.fillEllipse (x - 2.2f * K, y - 2.6f * K, 3 * K, 3 * K);
+        g.setColour (C (0xff5e5a56)); g.fillEllipse (x - 3 * K, y - 3 * K, 6 * K, 6 * K);
+        g.setColour (C (0xffa08a72)); g.fillEllipse (x - 2.2f * K, y - 2.6f * K, 3 * K, 3 * K);
     };
-    for (float fy : { 0.07f, 0.88f })
+    for (float fy : { 0.10f, 0.80f })
     {
-        juce::Rectangle<float> hp (door.getX() - 6 * K, door.getY() + door.getHeight() * fy, 30 * K, 30 * K);
+        juce::Rectangle<float> hp (door.getX() - 6 * K, door.getY() + door.getHeight() * fy, 30 * K, 34 * K);
+        rustDrip (hp.getCentreX() + 4 * K, hp.getBottom(), 16 * K, 90 * K);
         g.setColour (C (0x70000000)); g.fillRect (hp.translated (6 * K, 7 * K));
-        g.setGradientFill (juce::ColourGradient (C (0xffd5d8da), hp.getX(), hp.getY(), C (0xff8a8e91), hp.getRight(), hp.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (C (0xffbdb9b2), hp.getX(), hp.getY(), C (0xff6f6a63), hp.getRight(), hp.getBottom(), false));
         g.fillRect (hp);
-        g.setColour (C (0xff9da1a4)); g.fillRoundedRectangle (hp.getX() - 5 * K, hp.getY() - 1 * K, 8 * K, hp.getHeight() + 2 * K, 3 * K);
+        g.setColour (C (0x708a4a1e)); g.fillRect (hp.withTop (hp.getBottom() - 8 * K));
+        g.setColour (C (0xff8f8b85)); g.fillRoundedRectangle (hp.getX() - 5 * K, hp.getY() - 1 * K, 8 * K, hp.getHeight() + 2 * K, 3 * K);
         screw (hp.getX() + 18 * K, hp.getY() + 8 * K); screw (hp.getX() + 18 * K, hp.getBottom() - 8 * K);
     }
     {
-        juce::Rectangle<float> lk (door.getRight() - 46 * K, door.getCentreY() - 24 * K, 18 * K, 48 * K);
+        // brava u uskom pojasu desno od ekrana
+        const float lx = tv.getFront().getRight() + (door.getRight() - tv.getFront().getRight()) * 0.5f - 8 * K;
+        juce::Rectangle<float> lk (lx, door.getCentreY() - 22 * K, 16 * K, 44 * K);
+        rustDrip (lk.getCentreX(), lk.getBottom(), 12 * K, 120 * K);
         g.setColour (C (0x70000000)); g.fillRoundedRectangle (lk.translated (6 * K, 7 * K), 4 * K);
-        g.setGradientFill (juce::ColourGradient (C (0xffdcdfe0), lk.getX(), lk.getY(), C (0xff8a8e91), lk.getRight(), lk.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (C (0xffcfccc6), lk.getX(), lk.getY(), C (0xff7a766f), lk.getRight(), lk.getBottom(), false));
         g.fillRoundedRectangle (lk, 4 * K);
         screw (lk.getCentreX(), lk.getY() + 6 * K); screw (lk.getCentreX(), lk.getBottom() - 6 * K);
         const auto c = lk.getCentre();
-        g.setColour (C (0xff55595c)); g.fillEllipse (c.x - 7 * K, c.y - 7 * K, 14 * K, 14 * K);
-        g.setColour (C (0xffc3c6c8)); g.fillEllipse (c.x - 5.5f * K, c.y - 5.5f * K, 11 * K, 11 * K);
-        g.setColour (C (0xff2a2c2e)); g.fillRect (c.x - 0.9f * K, c.y - 4 * K, 1.8f * K, 8 * K);
+        g.setColour (C (0xff4d4a46)); g.fillEllipse (c.x - 6 * K, c.y - 6 * K, 12 * K, 12 * K);
+        g.setColour (C (0xffaaa59c)); g.fillEllipse (c.x - 4.5f * K, c.y - 4.5f * K, 9 * K, 9 * K);
+        g.setColour (C (0xff2a2826)); g.fillRect (c.x - 0.8f * K, c.y - 3.5f * K, 1.6f * K, 7 * K);
     }
 
-    // ---- ekran i sampler ugrađeni u panel: oštra sjena udesno-dolje, svijetli lijevi i gornji rub ----
-    auto embed = [&g, w, h, K] (juce::Rectangle<float> r, float corner)
+    // ---- ekran i sampler ugrađeni u panel: hrđa curi ispod, oštra sjena, tamni utor ----
+    auto embed = [&g, w, h, K, &rustDrip] (juce::Rectangle<float> r, float corner)
     {
+        rustDrip (r.getX() + r.getWidth() * 0.18f, r.getBottom() + 4 * K, 18 * K, 34 * K);
+        rustDrip (r.getX() + r.getWidth() * 0.82f, r.getBottom() + 4 * K, 14 * K, 30 * K);
         juce::Path sp; sp.addRoundedRectangle (r.translated (14 * K, 18 * K), corner);
         castShadow (g, sp, w, h, 0.72f, 5.0f * K);
         juce::Path rim; rim.addRoundedRectangle (r.expanded (2.5f * K), corner + 2 * K);
-        g.setColour (C (0x80000000)); g.strokePath (rim, juce::PathStrokeType (2.0f * K));
+        g.setColour (C (0x90000000)); g.strokePath (rim, juce::PathStrokeType (2.0f * K));
     };
     {
         const auto f = tv.getFront();
         embed (f, 46 * f.getWidth() / 1000.0f);
         tv.paintCabinet (g, true);
-    }
-    juce::Rectangle<float> samplerR (p.offX, p.offY, Face::W * K, Face::H * K);
-    embed (samplerR, 14 * K);
-
-    // ---- grane puzavice preko zida ----
-    {
-        juce::Random rnd (42);
-        auto branch = [&g, &rnd, K] (juce::Point<float> a, juce::Point<float> b, float bend, float thick, int leaves)
-        {
-            juce::Path p2; p2.startNewSubPath (a); p2.quadraticTo ((a + b) * 0.5f + juce::Point<float> (bend, 0), b);
-            g.setColour (C (0xff4b3828)); g.strokePath (p2, juce::PathStrokeType (thick * K));
-            g.setColour (C (0x40ffffff)); g.strokePath (p2, juce::PathStrokeType (thick * 0.3f * K), juce::AffineTransform::translation (-0.6f, -0.6f));
-            for (int i = 0; i < leaves; ++i)
-            {
-                const float t = rnd.nextFloat();
-                const auto q = a + (b - a) * t + juce::Point<float> (bend * 2.0f * t * (1.0f - t), 0);
-                const float sz = (9.0f + rnd.nextFloat() * 12.0f) * K;
-                juce::Path leaf; leaf.addEllipse (-sz * 0.5f, -sz * 0.24f, sz, sz * 0.48f);
-                leaf.applyTransform (juce::AffineTransform::rotation (rnd.nextFloat() * 6.28f).translated (q));
-                g.setColour (C (0xff42592a).interpolatedWith (C (0xff8a7d3c), rnd.nextFloat() * 0.6f));
-                g.fillPath (leaf);
-            }
-        };
-        const float W = (float) w, H = (float) h;
-        branch ({ W * 0.02f, 0 }, { W * 0.04f, H * 0.66f }, W * 0.02f, 2.6f, 14);
-        branch ({ W * 0.05f, H * 0.04f }, { W * 0.015f, H * 0.52f }, -W * 0.02f, 1.6f, 8);
-        branch ({ W * 0.70f, 0 }, { W * 0.98f, H * 0.74f }, W * 0.04f, 2.0f, 0);
-        branch ({ W * 0.78f, H * 0.03f }, { W * 0.84f, H * 0.36f }, -W * 0.01f, 1.2f, 0);
-    }
-
-    // ---- svijetli lijevi i gornji rub ekrana i samplera (sunce) — iznad svega na pozadini ----
-    auto rimLight = [&g, K] (juce::Rectangle<float> r, float corner)
-    {
+        // svijetli lijevi i gornji rub ekrana (sunce)
+        const float corner = 46 * f.getWidth() / 1000.0f, o = 1.5f * K;
         juce::Path l;
-        l.startNewSubPath (r.getX() + 1.5f * K, r.getBottom() - corner);
-        l.lineTo (r.getX() + 1.5f * K, r.getY() + corner);
-        l.quadraticTo (r.getX() + 1.5f * K, r.getY() + 1.5f * K, r.getX() + corner, r.getY() + 1.5f * K);
-        l.lineTo (r.getRight() - corner, r.getY() + 1.5f * K);
+        l.startNewSubPath (f.getX() + o, f.getBottom() - corner);
+        l.lineTo (f.getX() + o, f.getY() + corner);
+        l.quadraticTo (f.getX() + o, f.getY() + o, f.getX() + corner, f.getY() + o);
+        l.lineTo (f.getRight() - corner, f.getY() + o);
         g.setColour (C (0x90ffffff)); g.strokePath (l, juce::PathStrokeType (2.2f * K));
+    }
+    embed ({ p.offX, p.offY, Face::W * K, Face::H * K }, 14 * K);
+}
+
+// trošenje ormarića: oljuštena boja i hrđa po rubovima, ogrebotine, prljavština i mrlje
+void MainComponent::weathering (juce::Graphics& g, juce::Rectangle<float> door, float K)
+{
+    using C = juce::Colour;
+    juce::Random rnd (2025);
+    auto blob = [&rnd] (juce::Point<float> c, float r)
+    {
+        juce::Path p;
+        const int n = 18;
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) i / (float) n;
+            const float rr = r * (0.55f + rnd.nextFloat() * 0.6f);
+            const juce::Point<float> q (c.x + std::cos (a) * rr, c.y + std::sin (a) * rr * 0.8f);
+            if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
+        }
+        p.closeSubPath();
+        return p;
     };
-    rimLight (tv.getFront(), 46 * tv.getFront().getWidth() / 1000.0f);
-    juce::ignoreUnused (rimLight);
+    // prljavština pri dnu i mrlje
+    g.setGradientFill (juce::ColourGradient (C (0x00000000), 0, door.getY() + door.getHeight() * 0.6f, C (0x50241608), 0, door.getBottom(), false));
+    g.fillRect (door);
+    for (int i = 0; i < 26; ++i)
+    {
+        const juce::Point<float> c (door.getX() + rnd.nextFloat() * door.getWidth(), door.getY() + rnd.nextFloat() * door.getHeight());
+        g.setColour (C (rnd.nextBool() ? 0xff2a1c10 : 0xff5a3a1e).withAlpha (0.06f + rnd.nextFloat() * 0.10f));
+        g.fillPath (blob (c, (10 + rnd.nextFloat() * 50) * K));
+    }
+    // oljuštena boja s hrđom: više po rubovima i u kutovima (zaseban, malo omekšan sloj)
+    {
+        const auto bounds = door.getSmallestIntegerContainer();
+        juce::Image layer (juce::Image::ARGB, bounds.getWidth(), bounds.getHeight(), true);
+        {
+            juce::Graphics lg (layer);
+            lg.addTransform (juce::AffineTransform::translation ((float) -bounds.getX(), (float) -bounds.getY()));
+            for (int i = 0; i < 45; ++i)
+            {
+                float x, y;
+                const int side = rnd.nextInt (6);
+                if (side == 0)      { x = door.getX() + rnd.nextFloat() * 30 * K;          y = door.getY() + rnd.nextFloat() * door.getHeight(); }
+                else if (side == 1) { x = door.getRight() - rnd.nextFloat() * 30 * K;      y = door.getY() + rnd.nextFloat() * door.getHeight(); }
+                else if (side <= 3) { x = door.getX() + rnd.nextFloat() * door.getWidth(); y = door.getBottom() - rnd.nextFloat() * 30 * K; }
+                else if (side == 4) { x = door.getX() + rnd.nextFloat() * door.getWidth(); y = door.getY() + rnd.nextFloat() * 26 * K; }
+                else                { x = door.getX() + rnd.nextFloat() * door.getWidth(); y = door.getY() + rnd.nextFloat() * door.getHeight(); }
+                const float r = (4.0f + rnd.nextFloat() * (side == 5 ? 6 : 13)) * K;
+                for (int k = 0; k < 3; ++k)   // nekoliko preklopljenih mrlja = nepravilan rub
+                {
+                    const juce::Point<float> c (x + (rnd.nextFloat() - 0.5f) * r, y + (rnd.nextFloat() - 0.5f) * r * 0.7f);
+                    lg.setColour (C (0xff7a4a26).withAlpha (0.22f));                 // meki rub hrđe
+                    lg.fillPath (blob (c, r * 1.5f));
+                    lg.setColour (C (0xffb8b2a6).withAlpha (0.35f));                 // gola kovina oko ruba
+                    lg.fillPath (blob (c, r * 1.15f));
+                    lg.setColour (C (0xff7a3e1c).withAlpha (0.80f));                 // hrđa
+                    lg.fillPath (blob (c, r));
+                    lg.setColour (C (0xff2e170a).withAlpha (0.55f));                 // tamna sredina
+                    lg.fillPath (blob (c, r * 0.45f));
+                }
+                lg.setGradientFill (juce::ColourGradient (C (0x806a3416), x, y, C (0x006a3416), x, y + r * 6, false));   // hrđa curi dolje
+                lg.fillRect (x - r * 0.25f, y, r * 0.5f, r * (2.5f + rnd.nextFloat() * 4.0f));
+            }
+        }
+        juce::ImageConvolutionKernel kern (5);
+        kern.createGaussianBlur (1.1f * juce::jmax (1.0f, K));
+        kern.applyToImage (layer, layer, layer.getBounds());
+        g.setOpacity (1.0f);   // sloj se crta puno, ne s prozirnošću zadnje boje
+        g.drawImageAt (layer, bounds.getX(), bounds.getY());
+    }
+    // ogrebotine
+    for (int i = 0; i < 160; ++i)
+    {
+        const float x = door.getX() + rnd.nextFloat() * door.getWidth(), y = door.getY() + rnd.nextFloat() * door.getHeight();
+        const float len = (6 + rnd.nextFloat() * 70) * K, ang = rnd.nextFloat() * 3.14f;
+        const float x2 = x + std::cos (ang) * len, y2 = y + std::sin (ang) * len * 0.6f;
+        g.setColour (C (0xffe9e6df).withAlpha (0.18f + rnd.nextFloat() * 0.3f));
+        g.drawLine (x, y, x2, y2, 0.6f + rnd.nextFloat() * 0.8f);
+        g.setColour (C (0xff1a1410).withAlpha (0.15f));
+        g.drawLine (x + 0.8f, y + 0.8f, x2 + 0.8f, y2 + 0.8f, 0.6f);
+    }
 }
 
 void MainComponent::paint (juce::Graphics& g)

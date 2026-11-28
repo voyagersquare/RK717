@@ -22,7 +22,7 @@ Gore lijevo na zidu je izbornik **FILE**: New Project (`Ctrl+N`), Open Project�
 
 ## Televizor i step sekvencer
 
-Sampler i ekran televizora **RK-TV** ugrađeni su u sivi metalni ormarić na zidu od cigli: gore je ekran, dolje u sredini sampler. Na ekranu:
+Sampler i ekran televizora **RK-TV** ugrađeni su jedno pokraj drugoga u vodoravni, istrošeni i hrđavi metalni ormarić na zidu od cigli: lijevo sampler, desno ekran. Na ekranu:
 - **CH ▼ ▲ / MENU** prebacuje kanal: **CH 01 WAVE** (valni oblik trenutnog pada s MARK točkama i pozicijom reprodukcije) ili **CH 02 SEQ** (step sekvencer).
 - **VOL – +** mijenja ukupnu glasnoću svih padova (traka MASTER VOL na ekranu), **POWER / STAND BY** pali i gasi ekran.
 
@@ -117,4 +117,4 @@ installer/RK717.iss        Windows instaler (Inno Setup)
 ```
 
 ASIO je zaštitni znak tvrtke Steinberg Media Technologies GmbH. Font Liberation Sans koristi se pod licencom SIL Open Font License (`Resources/LiberationSans-OFL.txt`).
-Tekstura zida temelji se na „Large Red Bricks” (Rob Tuytel, [Poly Haven](https://polyhaven.com/a/large_red_bricks)), licenca CC0 (`Resources/TEXTURES.txt`).
+Teksture se temelje na „Large Red Bricks” (Rob Tuytel) i „Rusty Metal Sheet” (Amal Kumar) s [Poly Havena](https://polyhaven.com), licenca CC0 (`Resources/TEXTURES.txt`).
