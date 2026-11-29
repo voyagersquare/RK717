@@ -12,4 +12,5 @@ into one image lit from the upper left; scratches, rust and stains are drawn by 
 
 Background render (Resources/Scene.jpg)
 
-Rendered with Blender (Cycles) from blender/scene.py using the two CC0 textures above.
+Rendered with Blender (Cycles) from blender/scene.py using the two CC0 textures above;
+Resources/Overlay.png (cables and their shadows) comes from the same scene.

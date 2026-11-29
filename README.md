@@ -117,5 +117,5 @@ installer/RK717.iss        Windows instaler (Inno Setup)
 ```
 
 ASIO je zaštitni znak tvrtke Steinberg Media Technologies GmbH. Font Liberation Sans koristi se pod licencom SIL Open Font License (`Resources/LiberationSans-OFL.txt`).
-Pozadina (zid, hrđavi ormarić, cijevi i sunčeve sjene) renderirana je u Blenderu skriptom `blender/scene.py` (`blender -b -P blender/scene.py -- <mapa_tekstura> <izlaz.png> 3200 1800 96`).
+Pozadina (zid, hrđavi ormarić, cijevi i sunčeve sjene) renderirana je u Blenderu skriptom `blender/scene.py` (`blender -b -P blender/scene.py -- <mapa_tekstura> <izlaz.png> 3200 1800 96 bg`). Kablovi preko samplera i ekrana su zaseban prozirni sloj (načini `cables` i `shadows`, spojeni u `Resources/Overlay.png`).
 Teksture se temelje na „Large Red Bricks” (Rob Tuytel) i „Rusty Metal Sheet” (Amal Kumar) s [Poly Havena](https://polyhaven.com), licenca CC0 (`Resources/TEXTURES.txt`).

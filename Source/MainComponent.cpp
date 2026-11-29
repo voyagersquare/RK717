@@ -1830,6 +1830,13 @@ static juce::Image sceneImage()
     return img;
 }
 
+// Prozirni sloj iz Blendera (blender/scene.py, overlay): kablovi i njihove sjene, iznad samplera i ekrana
+static juce::Image overlayImage()
+{
+    static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::Overlay_png, BinaryData::Overlay_pngSize);
+    return img;
+}
+
 static juce::Image brickTexture()
 {
     static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::BrickWall_jpg, BinaryData::BrickWall_jpgSize);
@@ -1959,6 +1966,24 @@ juce::Image MainComponent::makeGrime (juce::Rectangle<float> r, float corner, fl
             g.setColour (C (0xe0100c08)); g.strokePath (crack, juce::PathStrokeType (1.1f));
         }
     }
+    // sunčev sjaj gore lijevo i svijetli rubovi (gdje sunce najjače udara)
+    if (! glass)
+    {
+        g.setGradientFill (juce::ColourGradient (C (0x2effffff), W * 0.12f, H * 0.08f, C (0x00ffffff), W * 0.12f + W * 0.7f, H * 0.08f + H * 0.55f, true));
+        g.fillAll();
+        juce::Path edge; edge.addRoundedRectangle (1.0f + 1.5f * K, 1.0f + 1.5f * K, W - 3 * K, H - 3 * K, corner);
+        g.setGradientFill (juce::ColourGradient (C (0x9affffff), 0, 0, C (0x00ffffff), W * 0.55f, H * 0.55f, false));
+        g.strokePath (edge, juce::PathStrokeType (2.2f * K));
+    }
+    else
+    {
+        // staklo: odsjaj neba i kosa svijetla traka
+        g.setGradientFill (juce::ColourGradient (C (0x26ffffff), 0, 0, C (0x00ffffff), W * 0.45f, H * 0.6f, false));
+        g.fillAll();
+        juce::Path band; band.addQuadrilateral (W * 0.52f, 0, W * 0.66f, 0, W * 0.40f, H, W * 0.26f, H);
+        g.setGradientFill (juce::ColourGradient (C (0x14ffffff), 0, 0, C (0x04ffffff), 0, H, false));
+        g.fillPath (band);
+    }
     // ogrebotine (na staklu sitnije)
     for (int i = 0; i < (glass ? 60 : 140); ++i)
     {
@@ -2011,10 +2036,19 @@ void MainComponent::renderTable()
         const float sc = K / ppm;
         g.fillAll (juce::Colour (0xff8a4a32));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        g.drawImageTransformed (sceneImg, juce::AffineTransform::scale (sc).translated (door.getCentreX() - (float) sceneImg.getWidth() * sc * 0.5f,
-                                                                                        door.getCentreY() - (float) sceneImg.getHeight() * sc * 0.5f));
+        const auto tr = juce::AffineTransform::scale (sc).translated (door.getCentreX() - (float) sceneImg.getWidth() * sc * 0.5f,
+                                                                      door.getCentreY() - (float) sceneImg.getHeight() * sc * 0.5f);
+        g.drawImageTransformed (sceneImg, tr);
+        // kablovi i njihove sjene: pripremi sloj veličine prozora (crta se u paint iznad uređaja)
+        cableLayer = juce::Image (juce::Image::ARGB, w, h, true);
+        {
+            juce::Graphics cg (cableLayer);
+            cg.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+            cg.drawImageTransformed (overlayImage(), tr);
+        }
     }
     else {
+    cableLayer = {};
     // ---- oštra sjena ormarića na ciglama (sunce gore lijevo), nazubljen rub od puzavice ----
     {
         juce::Path cs;
@@ -2292,7 +2326,6 @@ void MainComponent::paint (juce::Graphics& g)
     }
     if (! tableImage.isValid() || tableImage.getWidth() != getWidth() || tableImage.getHeight() != getHeight()) renderTable();
     g.drawImageAt (tableImage, 0, 0);
-    if (g.clipRegionIntersects (fileMenuArea().expanded (400, 0).withX (0))) paintFileMenu (g);
     if (g.clipRegionIntersects (tv.getArea()))
     {
         tv.paintScreen (g, tvState());
@@ -2304,7 +2337,9 @@ void MainComponent::paint (juce::Graphics& g)
     }
     g.setOpacity (1.0f);
     g.drawImageTransformed (faceImage, juce::AffineTransform::scale (1.0f / physScale).translated (p.offX, p.offY));
-    g.drawImageAt (samplerGrime, juce::roundToInt (p.offX) - 1, juce::roundToInt (p.offY) - 1);   // prljavština, ogrebotine, hrđa
+    g.drawImageAt (samplerGrime, juce::roundToInt (p.offX) - 1, juce::roundToInt (p.offY) - 1);   // prljavština, ogrebotine, hrđa, sjaj
+    if (cableLayer.isValid()) g.drawImageAt (cableLayer, 0, 0);   // kablovi preko svega (Blender)
+    if (g.clipRegionIntersects (fileMenuArea().expanded (400, 0).withX (0))) paintFileMenu (g);   // FILE iznad kablova
     // svijetli lijevi i gornji rub samplera (sunce gore lijevo)
     {
         const auto r = juce::Rectangle<float> (p.offX, p.offY, Face::W * p.K, Face::H * p.K);

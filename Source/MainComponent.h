@@ -173,6 +173,7 @@ private:
     FaceState fs, lastFs;
     juce::Image faceImage, tableImage;   // tableImage = pozadina: zid, ormarić, sjene
     juce::Image samplerGrime, tvGlassGrime;   // prljavština preko samplera i stakla ekrana
+    juce::Image cableLayer;                   // kablovi i njihove sjene iz Blendera (iznad svega)
     static juce::Image makeGrime (juce::Rectangle<float> r, float corner, float K, int seed, bool glass);
 
     // ---- televizor i sekvencer ----
