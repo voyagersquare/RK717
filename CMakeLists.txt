@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RK717 VERSION 5.3.0 LANGUAGES C CXX)
+project(RK717 VERSION 6.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,7 +57,7 @@ else()
 endif()
 
 # font Liberation Sans (SIL Open Font License, vidi Resources/LiberationSans-OFL.txt), ugrađen da izgled ne ovisi o sustavu
-juce_add_binary_data(RK717Data SOURCES Resources/RK717Icon.png Resources/LiberationSans-Bold.ttf Resources/LiberationSans-Regular.ttf Resources/LiberationSans-Italic.ttf Resources/BrickWall.jpg Resources/CabinetMetal.jpg)
+juce_add_binary_data(RK717Data SOURCES Resources/RK717Icon.png Resources/LiberationSans-Bold.ttf Resources/LiberationSans-Regular.ttf Resources/LiberationSans-Italic.ttf Resources/BrickWall.jpg Resources/CabinetMetal.jpg Resources/Scene.jpg)
 
 target_link_libraries(RK717
     PRIVATE

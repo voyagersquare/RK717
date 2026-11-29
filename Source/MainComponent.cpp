@@ -1822,6 +1822,14 @@ static juce::Image metalTexture()
     return img;
 }
 
+// Pozadina renderirana u Blenderu (blender/scene.py): zid, hrđavi ormarić, cijevi, kućišta i sunčeve
+// sjene. Kadar je 1.6 × širina ormarića, središte slike je središte vrata ormarića.
+static juce::Image sceneImage()
+{
+    static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::Scene_jpg, BinaryData::Scene_jpgSize);
+    return img;
+}
+
 static juce::Image brickTexture()
 {
     static juce::Image img = juce::ImageCache::getFromMemory (BinaryData::BrickWall_jpg, BinaryData::BrickWall_jpgSize);
@@ -1894,7 +1902,9 @@ juce::Image MainComponent::makeGrime (juce::Rectangle<float> r, float corner, fl
     // mrlje (prsti, prljavština)
     for (int i = 0; i < 18; ++i)
     {
-        g.setColour (C (rnd.nextBool() ? 0xff2a1e14 : 0xff4a3a28).withAlpha (0.05f + rnd.nextFloat() * 0.08f));
+        // na staklu svijetli prašnjavi tragovi, na kućištu tamne mrlje
+        if (glass) g.setColour (C (0xffd8d2c4).withAlpha (0.025f + rnd.nextFloat() * 0.04f));
+        else g.setColour (C (rnd.nextBool() ? 0xff2a1e14 : 0xff4a3a28).withAlpha (0.05f + rnd.nextFloat() * 0.08f));
         g.fillPath (blob ({ rnd.nextFloat() * W, H * 0.3f + rnd.nextFloat() * H * 0.7f }, (8 + rnd.nextFloat() * 28) * K));
     }
     if (! glass)
@@ -1968,8 +1978,11 @@ void MainComponent::renderTable()
     const int w = juce::jmax (1, getWidth()), h = juce::jmax (1, getHeight());
     tableImage = juce::Image (juce::Image::RGB, w, h, false);
     juce::Graphics g (tableImage);
+    const auto sceneImg = sceneImage();
+    const bool useRender = sceneImg.isValid();
 
-    // ---- zid: fotografska tekstura opeke, popločana ----
+    // ---- zid: fotografska tekstura opeke, popločana (samo ako nema Blender rendera) ----
+    if (! useRender)
     {
         auto tex = brickTexture();
         const float tileH = juce::jmax (120.0f, (float) h * 0.62f);   // ~17 redova cigli po visini prozora
@@ -1991,6 +2004,17 @@ void MainComponent::renderTable()
     juce::Rectangle<float> door (p.offX - cabMargin * K, p.offY - cabMargin * K, cabW() * K, doorH() * K);
     juce::Rectangle<float> lip (door.getX() - 8 * K, door.getY() - cabLip * K, door.getWidth() + 16 * K, cabLip * K);
 
+    if (useRender)
+    {
+        // Blender render: zid, ormarić, cijevi i sjene; središte slike = središte vrata
+        const float ppm = (float) sceneImg.getWidth() / (cabW() * 1.6f);
+        const float sc = K / ppm;
+        g.fillAll (juce::Colour (0xff8a4a32));
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImageTransformed (sceneImg, juce::AffineTransform::scale (sc).translated (door.getCentreX() - (float) sceneImg.getWidth() * sc * 0.5f,
+                                                                                        door.getCentreY() - (float) sceneImg.getHeight() * sc * 0.5f));
+    }
+    else {
     // ---- oštra sjena ormarića na ciglama (sunce gore lijevo), nazubljen rub od puzavice ----
     {
         juce::Path cs;
@@ -2111,16 +2135,19 @@ void MainComponent::renderTable()
         g.setColour (C (0xff2a2826)); g.fillRect (c.x - 0.8f * K, c.y - 3.5f * K, 1.6f * K, 7 * K);
     }
 
+    } // ! useRender
+
     // ---- ekran i sampler ugrađeni u panel: hrđa curi ispod, oštra sjena, tamni utor ----
-    auto embed = [&g, w, h, K, &rustDrip] (juce::Rectangle<float> r, float corner)
+    auto embed = [&g, w, h, K, useRender] (juce::Rectangle<float> r, float corner)
     {
-        rustDrip (r.getX() + r.getWidth() * 0.18f, r.getBottom() + 4 * K, 18 * K, 44 * K);
-        rustDrip (r.getX() + r.getWidth() * 0.82f, r.getBottom() + 4 * K, 14 * K, 38 * K);
-        // jaka oštra sjena udesno-dolje (sunce gore lijevo) + meki dodir uz rub
-        juce::Path sp; sp.addRoundedRectangle (r.translated (24 * K, 28 * K), corner);
-        castShadow (g, sp, w, h, 0.80f, 4.0f * K);
-        juce::Path near; near.addRoundedRectangle (r.translated (6 * K, 8 * K).expanded (2 * K), corner);
-        castShadow (g, near, w, h, 0.55f, 6.0f * K);
+        if (! useRender)   // s Blender renderom sjene su već u slici
+        {
+            // jaka oštra sjena udesno-dolje (sunce gore lijevo) + meki dodir uz rub
+            juce::Path sp; sp.addRoundedRectangle (r.translated (24 * K, 28 * K), corner);
+            castShadow (g, sp, w, h, 0.80f, 4.0f * K);
+            juce::Path near; near.addRoundedRectangle (r.translated (6 * K, 8 * K).expanded (2 * K), corner);
+            castShadow (g, near, w, h, 0.55f, 6.0f * K);
+        }
         // debljina uređaja: tamna bočna strana desno i dolje (izlazi iz panela)
         const float d = 9 * K;
         for (int i = 6; i >= 1; --i)

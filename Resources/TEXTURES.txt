@@ -9,3 +9,7 @@ Cabinet metal texture (Resources/CabinetMetal.jpg)
 Based on "Rusty Metal Sheet" by Amal Kumar, Poly Haven (https://polyhaven.com/a/rusty_metal_sheet).
 License: CC0 1.0 Universal (public domain). Diffuse, normal and AO maps were combined
 into one image lit from the upper left; scratches, rust and stains are drawn by the program.
+
+Background render (Resources/Scene.jpg)
+
+Rendered with Blender (Cycles) from blender/scene.py using the two CC0 textures above.
