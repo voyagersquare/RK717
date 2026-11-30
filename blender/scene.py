@@ -138,11 +138,11 @@ def cable (name, pts, radius):
     return o
 front = -CAB_D - TV_D
 cables = [
-    cable ("cable1", [(sx0 + 40, front - 60, T + 700), (sx0 + 170, front - 26, 150), (sx0 + 330, front - 34, B - 700)], 3.2),
-    cable ("cable2", [(sx0 + 230, front - 70, T + 600), (sx0 + 300, front - 40, 0), (sx0 + 360, front - 50, B - 700)], 2.4),
+    # dva kabla lijevo: s vrha preko gornjeg lijevog kuta samplera (VOLUME) koso dolje lijevo, preko ruba ormarića
+    cable ("cableL1", [(sx0 + 22, front - 50, T + 700), (sx0 + 12, front - 34, sz1 - 120), (sx0 - 70, front - 40, sz1 - 400), (sx0 - 300, front - 60, B - 500)], 3.2),
+    cable ("cableL2", [(sx0 + 140, front - 60, T + 600), (sx0 + 128, front - 30, sz1 - 25), (sx0 + 30, front - 26, sz1 - 165), (sx0 - 70, front - 36, sz1 - 235), (sx0 - 420, front - 60, sz1 - 390)], 2.4),
     cable ("cable3", [(tx1 - 260, front - 50, T + 700), (tx1 - 80, front - 22, 60), (tx1 + 190, front - 40, B - 600)], 3.4),
     cable ("cable4", [(tx1 - 90, front - 70, T + 700), (tx1 + 60, front - 36, 200), (tx1 + 330, front - 60, B - 500)], 2.4),
-    cable ("cable5", [(tx0 + 120, front - 40, T + 700), (tx0 + 360, front - 18, 120), (tx0 + 520, front - 30, B - 700)], 2.0),
 ]
 
 # ---- svjetlo: sunce gore lijevo (oštre sjene udesno i dolje) + nebo ----

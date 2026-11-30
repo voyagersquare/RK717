@@ -2,7 +2,7 @@
 ; CI:  iscc /DAppVersion=2.0.0 installer\RK717.iss
 
 #ifndef AppVersion
-  #define AppVersion "6.1.0"
+  #define AppVersion "6.1.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\build\RK717_artefacts\Release"
